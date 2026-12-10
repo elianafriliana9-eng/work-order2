@@ -16,9 +16,14 @@ import {
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
+import {
+    listDesignQueueTickets,
+    updateDesignTicketStatus,
+    type DesignTicket,
+} from "@/modules/design";
 
 export default function DesignQueuePage() {
-    const [tickets, setTickets] = useState<any[]>([]);
+    const [tickets, setTickets] = useState<DesignTicket[]>([]);
     const [search, setSearch] = useState("");
     const [statusFilter, setStatusFilter] = useState("all");
     const [loading, setLoading] = useState(true);
@@ -33,15 +38,8 @@ export default function DesignQueuePage() {
             const { data: { user } } = await supabase.auth.getUser();
             if (!user) return;
 
-            // Fetch all design category tickets that are verified/in progress
-            const { data } = await supabase
-                .from('work_orders')
-                .select('*')
-                .eq('category', 'Design')
-                .in('status', ['Verified', 'Execution', 'Review', 'Open'])
-                .order('created_at', { ascending: false });
-
-            if (data) setTickets(data);
+            const data = await listDesignQueueTickets();
+            setTickets(data);
             setLoading(false);
         } catch (err) {
             console.error("Error loading tickets:", err);
@@ -52,12 +50,7 @@ export default function DesignQueuePage() {
     async function handleStatusUpdate(ticketId: string, newStatus: string) {
         setUpdating(ticketId);
         try {
-            const { error } = await supabase
-                .from('work_orders')
-                .update({ status: newStatus })
-                .eq('id', ticketId);
-
-            if (error) throw error;
+            await updateDesignTicketStatus(ticketId, newStatus);
 
             // Reload
             await loadTickets();

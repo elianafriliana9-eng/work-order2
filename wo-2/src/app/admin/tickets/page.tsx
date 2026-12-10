@@ -16,15 +16,34 @@ import {
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
+import { WORK_ORDER_CATEGORIES } from "@/modules/shared";
+
+const CATEGORY_TABS = [
+    { id: "all", label: "Semua Modul" },
+    { id: WORK_ORDER_CATEGORIES.DESIGN, label: "Ticketing Design" },
+    { id: WORK_ORDER_CATEGORIES.SOFTWARE_DEV, label: "Software Development" },
+    { id: WORK_ORDER_CATEGORIES.ASSET_MANAGEMENT, label: "Manajemen Aset" },
+] as const;
 
 export default function AdminTicketsPage() {
     const [tickets, setTickets] = useState<any[]>([]);
     const [role, setRole] = useState("");
     const [filter, setFilter] = useState("all");
+    const [categoryFilter, setCategoryFilter] = useState("all");
     const [search, setSearch] = useState("");
     const [approvingTicket, setApprovingTicket] = useState<string | null>(null);
     const [approvalAction, setApprovalAction] = useState<'approve' | 'reject' | null>(null);
     const [rejectionNotes, setRejectionNotes] = useState('');
+
+    useEffect(() => {
+        if (typeof window !== "undefined") {
+            const params = new URLSearchParams(window.location.search);
+            const cat = params.get("category");
+            if (cat && CATEGORY_TABS.some((t) => t.id === cat)) {
+                setCategoryFilter(cat);
+            }
+        }
+    }, []);
 
     useEffect(() => {
         async function loadTickets() {
@@ -76,10 +95,11 @@ export default function AdminTicketsPage() {
 
     const filteredTickets = tickets.filter((t: any) => {
         const matchesFilter = filter === 'all' || t.status === filter;
+        const matchesCategory = categoryFilter === 'all' || t.category === categoryFilter;
         const matchesSearch = search === '' ||
             t.title?.toLowerCase().includes(search.toLowerCase()) ||
             t.brand?.toLowerCase().includes(search.toLowerCase());
-        return matchesFilter && matchesSearch;
+        return matchesFilter && matchesCategory && matchesSearch;
     });
 
     async function handleApprove(ticketId: string) {
@@ -163,6 +183,23 @@ export default function AdminTicketsPage() {
                     {isHeadIT ? "Semua tiket dari seluruh divisi." : "Tiket yang ditugaskan kepada Anda."}
                 </p>
             </header>
+
+            {/* Module Category Tabs */}
+            <div className="flex gap-2 flex-wrap mb-4">
+                {CATEGORY_TABS.map((tab) => (
+                    <button
+                        key={tab.id}
+                        onClick={() => setCategoryFilter(tab.id)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all border ${
+                            categoryFilter === tab.id
+                                ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 border-transparent shadow-sm"
+                                : "bg-white dark:bg-zinc-900 text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                    >
+                        {tab.label}
+                    </button>
+                ))}
+            </div>
 
             {/* Filters */}
             <div className="flex flex-col sm:flex-row gap-3 mb-6">

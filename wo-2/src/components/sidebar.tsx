@@ -13,6 +13,8 @@ import {
     ChevronRight,
     Home,
     Boxes,
+    PenTool,
+    Code2,
 } from "lucide-react";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -24,10 +26,11 @@ export function Sidebar({ userName }: { userName: string }) {
     const router = useRouter();
 
     const menuItems = [
-        { icon: Home, label: "Home", href: "/dashboard" },
-        { icon: Ticket, label: "My Tickets", href: "/dashboard" }, // In actual app, might be different
-        { icon: Boxes, label: "Pengelolaan Asset", href: "/dashboard/asset" },
-        { icon: PlusCircle, label: "New Order", href: "/new-ticket" },
+        { icon: Home, label: "Dashboard", href: "/dashboard" },
+        { icon: PlusCircle, label: "Pilih Modul Order", href: "/new-ticket" },
+        { icon: PenTool, label: "Tiket Design", href: "/new-ticket/design" },
+        { icon: Code2, label: "Software Dev", href: "/new-ticket/software-dev" },
+        { icon: Boxes, label: "Manajemen Aset", href: "/dashboard/asset" },
         { icon: Settings, label: "Settings", href: "#" },
     ];
 

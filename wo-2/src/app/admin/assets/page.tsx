@@ -7,40 +7,63 @@ import {
   RefreshCw,
   CheckCircle2,
   AlertCircle,
+  Wrench,
 } from "lucide-react";
 import {
   Asset,
-  AssetMetrics as MetricsType,
+  AssetMetricsData as MetricsType,
+  AssetRepairTicket,
+  RepairMetrics,
+  RepairTicketFormValues,
   UserRolePermission,
-} from "@/types/asset";
-import {
-  getStoredAssets,
-  getAssetMetrics,
-  createAsset,
-  updateAsset,
-  deleteOrRetireAsset,
+  fetchAssetsFromDb,
+  createAssetInDb,
+  updateAssetInDb,
+  retireAssetInDb,
+  fetchRepairsFromDb,
+  createRepairInDb,
+  computeAssetMetrics,
+  computeRepairMetrics,
   createHandover,
-  resetAllAssetData,
-} from "@/lib/mock-assets";
-import { AssetFormValues, HandoverFormValues } from "@/lib/asset-schemas";
-import { AssetMetrics } from "@/components/assets/AssetMetrics";
-import { AssetFilters, FilterState } from "@/components/assets/AssetFilters";
-import { AssetTable } from "@/components/assets/AssetTable";
-import { AssetDetailDrawer } from "@/components/assets/AssetDetailDrawer";
-import { AssetFormModal } from "@/components/assets/AssetFormModal";
-import { AssetHandoverModal } from "@/components/assets/AssetHandoverModal";
-import { AssetQrSignatureModal } from "@/components/assets/AssetQrSignatureModal";
-import { StateSimulatorBar } from "@/components/assets/StateSimulatorBar";
+  getStoredHandovers,
+  AssetFormValues,
+  HandoverFormValues,
+  AssetMetrics,
+  AssetFilters,
+  FilterState,
+  AssetTable,
+  AssetDetailDrawer,
+  AssetFormModal,
+  AssetHandoverModal,
+  AssetQrSignatureModal,
+  StateSimulatorBar,
+  AssetRepairModal,
+  AssetRepairDetailDrawer,
+  AssetRepairTrackerView,
+} from "@/modules/asset-management";
 
 export default function AdminAssetsPage() {
+  // Active workspace tab
+  const [activeTab, setActiveTab] = useState<"inventory" | "repairs">("inventory");
+
   // Data states
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [repairs, setRepairs] = useState<AssetRepairTicket[]>([]);
   const [metrics, setMetrics] = useState<MetricsType>({
     total: 0,
     active: 0,
     inRepair: 0,
     retiredOrAvailable: 0,
     pendingSignature: 0,
+  });
+  const [repairMetrics, setRepairMetrics] = useState<RepairMetrics>({
+    total: 0,
+    open: 0,
+    inProgress: 0,
+    completed: 0,
+    hardwareCount: 0,
+    softwareCount: 0,
+    totalRepairCost: 0,
   });
 
   // Simulator & SOP states
@@ -55,6 +78,9 @@ export default function AdminAssetsPage() {
     search: "",
     category: "",
     status: "",
+    condition: "",
+    purchaseYear: "",
+    priceRange: "",
     location: "",
     pic: "",
   });
@@ -66,18 +92,33 @@ export default function AdminAssetsPage() {
   const [formMode, setFormMode] = useState<"create" | "edit">("create");
   const [isHandoverOpen, setIsHandoverOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isRepairModalOpen, setIsRepairModalOpen] = useState(false);
+  const [selectedRepair, setSelectedRepair] = useState<AssetRepairTicket | null>(null);
+  const [isRepairDetailOpen, setIsRepairDetailOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const loadData = () => {
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const loadData = async () => {
     setIsLoading(true);
     setIsError(false);
+    setErrorMessage(null);
     try {
-      const data = getStoredAssets();
-      const m = getAssetMetrics();
-      setAssets(data);
-      setMetrics(m);
-    } catch (err) {
-      console.error("Load assets error:", err);
+      const [dbAssets, dbRepairs] = await Promise.all([
+        fetchAssetsFromDb(),
+        fetchRepairsFromDb(),
+      ]);
+      const pendingHandovers = getStoredHandovers().filter(
+        (h) => h.status === "pending_signatures"
+      ).length;
+
+      setAssets(dbAssets);
+      setMetrics(computeAssetMetrics(dbAssets, pendingHandovers));
+      setRepairs(dbRepairs);
+      setRepairMetrics(computeRepairMetrics(dbRepairs));
+    } catch (err: any) {
+      console.error("Load assets from Supabase error:", err);
+      setErrorMessage(err?.message || "Gagal memuat data dari Supabase");
       setIsError(true);
     } finally {
       setIsLoading(false);
@@ -93,10 +134,19 @@ export default function AdminAssetsPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Available unique locations for filter
+  // Available unique locations & purchase years for filter
   const availableLocations = useMemo(() => {
     const set = new Set(assets.map((a) => a.location).filter(Boolean));
     return Array.from(set);
+  }, [assets]);
+
+  const availableYears = useMemo(() => {
+    const set = new Set(
+      assets
+        .map((a) => a.purchaseYear || Number(a.acquisitionDate?.slice(0, 4)))
+        .filter((y) => !Number.isNaN(y) && y > 0)
+    );
+    return Array.from(set).sort((a, b) => b - a);
   }, [assets]);
 
   // Filtered assets
@@ -104,34 +154,57 @@ export default function AdminAssetsPage() {
     if (isEmptySimulated) return [];
 
     return assets.filter((asset) => {
-      // Search by name, serialNumber, or assetTag
       if (filters.search) {
         const query = filters.search.toLowerCase();
         const matchesTag = asset.assetTag.toLowerCase().includes(query);
         const matchesName = asset.name.toLowerCase().includes(query);
         const matchesSerial = asset.serialNumber.toLowerCase().includes(query);
-        const matchesBrand = asset.brandModel.toLowerCase().includes(query);
-        if (!matchesTag && !matchesName && !matchesSerial && !matchesBrand) {
+        const matchesBrand = (asset.brand || "").toLowerCase().includes(query);
+        const matchesModel = asset.brandModel.toLowerCase().includes(query);
+        const matchesSpecs = asset.specs.toLowerCase().includes(query);
+        if (
+          !matchesTag &&
+          !matchesName &&
+          !matchesSerial &&
+          !matchesBrand &&
+          !matchesModel &&
+          !matchesSpecs
+        ) {
           return false;
         }
       }
 
-      // Category filter
       if (filters.category && asset.category !== filters.category) {
         return false;
       }
 
-      // Status filter
       if (filters.status && asset.status !== filters.status) {
         return false;
       }
 
-      // Location filter
+      if (filters.condition && asset.condition !== filters.condition) {
+        return false;
+      }
+
+      if (
+        filters.purchaseYear &&
+        String(asset.purchaseYear || asset.acquisitionDate?.slice(0, 4)) !==
+          filters.purchaseYear
+      ) {
+        return false;
+      }
+
+      if (
+        filters.priceRange &&
+        asset.purchasePriceRange !== filters.priceRange
+      ) {
+        return false;
+      }
+
       if (filters.location && asset.location !== filters.location) {
         return false;
       }
 
-      // PIC filter
       if (
         filters.pic &&
         !asset.currentPic.toLowerCase().includes(filters.pic.toLowerCase())
@@ -143,40 +216,83 @@ export default function AdminAssetsPage() {
     });
   }, [assets, filters, isEmptySimulated]);
 
-  // Handlers for mutations
+  // Handlers for mutations (Supabase PostgreSQL)
   const handleCreateAsset = async (values: AssetFormValues) => {
-    const actorName = userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
-    const newAsset = createAsset(values, actorName);
-    loadData();
-    showToast(`Aset ${newAsset.assetTag} (${newAsset.name}) berhasil didaftarkan!`);
+    try {
+      const actorName =
+        userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
+      const newAsset = await createAssetInDb(values, actorName);
+      await loadData();
+      showToast(
+        `Aset ${newAsset.assetTag} (${newAsset.name}) berhasil disimpan ke database!`
+      );
+    } catch (err: any) {
+      alert("Gagal menyimpan aset ke database: " + (err?.message || err));
+      throw err;
+    }
   };
 
   const handleUpdateAsset = async (values: AssetFormValues) => {
     if (!selectedAsset) return;
-    const actorName = userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
-    const updated = updateAsset(selectedAsset.id, values, actorName);
-    loadData();
-    showToast(`Data aset ${updated.assetTag} berhasil diperbarui!`);
-  };
-
-  const handleRetireAsset = (asset: Asset) => {
-    if (confirm(`Yakin ingin mengafkirkan aset ${asset.assetTag} (${asset.name})? Status akan diubah ke Afkir.`)) {
-      deleteOrRetireAsset(asset.id, "Diafkirkan via menu admin aset");
-      loadData();
-      showToast(`Aset ${asset.assetTag} telah diafkirkan.`);
+    try {
+      const actorName =
+        userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
+      const updated = await updateAssetInDb(selectedAsset.id, values, actorName);
+      await loadData();
+      showToast(`Data aset ${updated.assetTag} berhasil diperbarui di database!`);
+    } catch (err: any) {
+      alert("Gagal memperbarui aset di database: " + (err?.message || err));
+      throw err;
     }
   };
 
-  const handleHandoverSubmit = async (assetId: string, values: HandoverFormValues) => {
-    const actorName = userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
+  const handleRetireAsset = async (asset: Asset) => {
+    if (
+      confirm(
+        `Yakin ingin mengafkirkan aset ${asset.assetTag} (${asset.name})? Status akan diubah ke Afkir.`
+      )
+    ) {
+      try {
+        await retireAssetInDb(asset.id, "Diafkirkan via menu admin aset");
+        await loadData();
+        showToast(`Aset ${asset.assetTag} telah diafkirkan.`);
+      } catch (err: any) {
+        alert("Gagal mengafkirkan aset: " + (err?.message || err));
+      }
+    }
+  };
+
+  const handleHandoverSubmit = async (
+    assetId: string,
+    values: HandoverFormValues
+  ) => {
+    const actorName =
+      userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
     const handover = createHandover(assetId, values, actorName);
-    loadData();
-    showToast(`Dokumen ${handover.documentNumber} diterbitkan! QR siap ditandatangani.`);
-    // Open QR modal right after handover creation
-    const updatedAsset = getStoredAssets().find((a) => a.id === assetId);
+    await loadData();
+    showToast(
+      `Dokumen ${handover.documentNumber} diterbitkan! QR siap ditandatangani.`
+    );
+    const updatedAsset = assets.find((a) => a.id === assetId);
     if (updatedAsset) {
       setSelectedAsset(updatedAsset);
       setIsQrModalOpen(true);
+    }
+  };
+
+  const handleCreateRepair = async (values: RepairTicketFormValues) => {
+    try {
+      const actorName =
+        userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
+      const created = await createRepairInDb(values, assets, actorName);
+      await loadData();
+      showToast(
+        `Tiket perbaikan ${created.ticketNumber} (${created.repairCategory}) berhasil disimpan ke database!`
+      );
+      setActiveTab("repairs");
+    } catch (err: any) {
+      alert("Gagal membuat tiket perbaikan di database: " + (err?.message || err));
+      throw err;
     }
   };
 
@@ -185,18 +301,18 @@ export default function AdminAssetsPage() {
       search: "",
       category: "",
       status: "",
+      condition: "",
+      purchaseYear: "",
+      priceRange: "",
       location: "",
       pic: "",
     });
     setIsEmptySimulated(false);
   };
 
-  const handleResetData = () => {
-    if (confirm("Reset seluruh data aset & Berita Acara ke kondisi default?")) {
-      resetAllAssetData();
-      loadData();
-      showToast("Data aset berhasil di-reset ke nilai default.");
-    }
+  const handleResetData = async () => {
+    await loadData();
+    showToast("Data inventaris & perbaikan disinkronkan ulang dari Supabase.");
   };
 
   const canManage = userRole === "head_it" || userRole === "it_support";
@@ -257,17 +373,29 @@ export default function AdminAssetsPage() {
           </button>
 
           {canManage ? (
-            <button
-              onClick={() => {
-                setSelectedAsset(null);
-                setFormMode("create");
-                setIsFormOpen(true);
-              }}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity shadow-sm"
-            >
-              <PlusCircle size={16} />
-              Registrasi Aset Baru
-            </button>
+            <>
+              <button
+                onClick={() => {
+                  setSelectedAsset(null);
+                  setIsRepairModalOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors"
+              >
+                <Wrench size={15} />
+                Tiket Perbaikan
+              </button>
+              <button
+                onClick={() => {
+                  setSelectedAsset(null);
+                  setFormMode("create");
+                  setIsFormOpen(true);
+                }}
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity shadow-sm"
+              >
+                <PlusCircle size={16} />
+                Registrasi Aset Baru
+              </button>
+            </>
           ) : (
             <div
               className="text-xs px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-muted-foreground font-medium"
@@ -277,6 +405,37 @@ export default function AdminAssetsPage() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Workspace Tabs: Inventaris vs Tiket & Track Perbaikan */}
+      <div className="flex items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+        <button
+          onClick={() => setActiveTab("inventory")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            activeTab === "inventory"
+              ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs"
+              : "text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          }`}
+        >
+          <Boxes size={15} />
+          Inventaris Aset ({assets.length})
+        </button>
+        <button
+          onClick={() => setActiveTab("repairs")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            activeTab === "repairs"
+              ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs"
+              : "text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          }`}
+        >
+          <Wrench size={15} />
+          Tiket & Track Perbaikan (Hardware / Software)
+          {repairMetrics.open + repairMetrics.inProgress > 0 && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white">
+              {repairMetrics.open + repairMetrics.inProgress}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* 4. ERROR STATE DISPLAY */}
@@ -289,8 +448,9 @@ export default function AdminAssetsPage() {
             <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
               Gagal Memuat Data Inventaris Aset
             </h3>
-            <p className="text-xs text-muted-foreground max-w-sm mx-auto mt-1">
-              Terjadi gangguan saat mengambil data dari database lokal. Silakan coba muat ulang halaman.
+            <p className="text-xs text-muted-foreground max-w-md mx-auto mt-1">
+              {errorMessage ||
+                "Terjadi gangguan saat mengambil data dari Supabase. Pastikan migrasi SQL aset & perbaikan sudah dijalankan."}
             </p>
           </div>
           <button
@@ -300,6 +460,20 @@ export default function AdminAssetsPage() {
             <RefreshCw size={14} /> Coba Lagi
           </button>
         </div>
+      ) : activeTab === "repairs" ? (
+        <AssetRepairTrackerView
+          repairs={repairs}
+          metrics={repairMetrics}
+          userRole={userRole}
+          onCreateNew={() => {
+            setSelectedAsset(null);
+            setIsRepairModalOpen(true);
+          }}
+          onSelectTicket={(ticket) => {
+            setSelectedRepair(ticket);
+            setIsRepairDetailOpen(true);
+          }}
+        />
       ) : (
         <>
           {/* Summary Metric Cards (with Skeleton support) */}
@@ -311,6 +485,7 @@ export default function AdminAssetsPage() {
             onChange={setFilters}
             onReset={handleResetFilters}
             availableLocations={availableLocations}
+            availableYears={availableYears}
             totalResults={filteredAssets.length}
           />
 
@@ -337,6 +512,10 @@ export default function AdminAssetsPage() {
               setSelectedAsset(asset);
               setIsQrModalOpen(true);
             }}
+            onCreateRepair={(asset) => {
+              setSelectedAsset(asset);
+              setIsRepairModalOpen(true);
+            }}
             onRetire={handleRetireAsset}
           />
         </>
@@ -360,6 +539,39 @@ export default function AdminAssetsPage() {
         onOpenQrSignature={() => {
           setIsDetailOpen(false);
           setIsQrModalOpen(true);
+        }}
+        onCreateRepair={(asset) => {
+          setIsDetailOpen(false);
+          setSelectedAsset(asset);
+          setIsRepairModalOpen(true);
+        }}
+      />
+
+      {/* Asset Repair Create Modal */}
+      <AssetRepairModal
+        isOpen={isRepairModalOpen}
+        onClose={() => setIsRepairModalOpen(false)}
+        onSubmit={handleCreateRepair}
+        assets={assets}
+        preselectedAsset={selectedAsset}
+        isAdminMode={canManage}
+      />
+
+      {/* Asset Repair Track Detail Drawer */}
+      <AssetRepairDetailDrawer
+        ticket={selectedRepair}
+        isOpen={isRepairDetailOpen}
+        onClose={() => setIsRepairDetailOpen(false)}
+        userRole={userRole}
+        actorName={
+          userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support"
+        }
+        onUpdated={(updated) => {
+          setSelectedRepair(updated);
+          loadData();
+          showToast(
+            `Progres perbaikan ${updated.ticketNumber} diperbarui ke "${updated.status}".`
+          );
         }}
       />
 

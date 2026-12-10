@@ -24,7 +24,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import RevisionHistory from "@/components/revision-history";
-import SubmitForReviewModal from "@/components/submit-for-review-modal";
+import { SubmitForReviewModal } from "@/modules/design";
 import { Eye } from "lucide-react";
 
 export default function DesignTicketDetailPage() {

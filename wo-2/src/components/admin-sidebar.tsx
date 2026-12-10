@@ -43,14 +43,30 @@ export function AdminSidebar({ userName, role }: AdminSidebarProps) {
     const config = roleConfig[role] || roleConfig.designer;
     const RoleIcon = config.icon;
 
-    const menuItems = [
-        { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
-        { href: "/admin/tickets", label: "Kelola Tiket", icon: Ticket },
-        { href: "/admin/assets", label: "Pengelolaan Asset", icon: Boxes },
-        { href: "/admin/it-dev", label: "IT Development", icon: Code },
-        { href: "/admin/reports", label: "Laporan Tim", icon: FileText },
-        { href: "/admin/reporting", label: "Reporting", icon: PieChart },
-        { href: "/admin/showcase", label: "Showcase", icon: Image },
+    const navGroups = [
+        {
+            title: "Utama",
+            items: [
+                { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
+                { href: "/admin/tickets", label: "Semua Tiket", icon: Ticket },
+            ],
+        },
+        {
+            title: "Modul Layanan",
+            items: [
+                { href: "/admin/tickets?category=Design", label: "Ticketing Design", icon: Palette },
+                { href: "/admin/it-dev", label: "Software Development", icon: Code },
+                { href: "/admin/assets", label: "Manajemen Aset", icon: Boxes },
+            ],
+        },
+        {
+            title: "Laporan & Showcase",
+            items: [
+                { href: "/admin/reports", label: "Laporan Tim", icon: FileText },
+                { href: "/admin/reporting", label: "Reporting", icon: PieChart },
+                { href: "/admin/showcase", label: "Showcase", icon: Image },
+            ],
+        },
     ];
 
     async function handleLogout() {
@@ -106,25 +122,39 @@ export function AdminSidebar({ userName, role }: AdminSidebarProps) {
             </div>
 
             {/* Navigation */}
-            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-                {menuItems.map((item) => {
-                    const isActive = pathname === item.href ||
-                        (item.href !== "/admin" && pathname.startsWith(item.href));
+            <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
+                {navGroups.map((group) => (
+                    <div key={group.title} className="space-y-1">
+                        {!collapsed && (
+                            <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70">
+                                {group.title}
+                            </p>
+                        )}
+                        {group.items.map((item) => {
+                            const basePath = item.href.split("?")[0];
+                            const isActive =
+                                item.href === pathname ||
+                                (basePath !== "/admin" &&
+                                    !item.href.includes("?") &&
+                                    pathname.startsWith(basePath));
 
-                    return (
-                        <Link
-                            key={item.href}
-                            href={item.href}
-                            className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${isActive
-                                ? "bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-sm"
-                                : "text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-foreground"
-                                } ${collapsed ? "justify-center px-2" : ""}`}
-                        >
-                            <item.icon size={18} />
-                            {!collapsed && <span>{item.label}</span>}
-                        </Link>
-                    );
-                })}
+                            return (
+                                <Link
+                                    key={item.href}
+                                    href={item.href}
+                                    className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                                        isActive
+                                            ? "bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-sm"
+                                            : "text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-foreground"
+                                    } ${collapsed ? "justify-center px-2" : ""}`}
+                                >
+                                    <item.icon size={18} />
+                                    {!collapsed && <span>{item.label}</span>}
+                                </Link>
+                            );
+                        })}
+                    </div>
+                ))}
             </nav>
 
             {/* User Profile & Logout */}

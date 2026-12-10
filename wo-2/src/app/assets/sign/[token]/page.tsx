@@ -21,8 +21,9 @@ import {
   getHandoverByToken,
   signHandoverByToken,
   declineHandoverByToken,
-} from "@/lib/mock-assets";
-import { HandoverRecord, SignerInfo } from "@/types/asset";
+  HandoverRecord,
+  SignerInfo,
+} from "@/modules/asset-management";
 
 export default function SignPortalPage({
   params,

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { AssetService, AssetServiceError } from "@/services/asset-service";
-import { ApiResponse } from "@/types/api";
+import { AssetService, AssetServiceError } from "@/modules/asset-management";
+import { ApiResponse } from "@/modules/shared";
 
 function getActor(req: NextRequest) {
   const demoCookie = req.cookies.get("demo_user_role")?.value;

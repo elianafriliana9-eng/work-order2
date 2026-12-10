@@ -26,7 +26,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import RevisionHistory from "@/components/revision-history";
-import DesignApprovalModal from "@/components/design-approval-modal";
+import { DesignApprovalModal } from "@/modules/design";
 
 const STATUS_FLOW = ['Open', 'Verified', 'Execution', 'Review', 'Completed'];
 

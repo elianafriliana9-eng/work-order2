@@ -27,9 +27,7 @@ export function Sidebar({ userName }: { userName: string }) {
 
     const menuItems = [
         { icon: Home, label: "Dashboard", href: "/dashboard" },
-        { icon: PlusCircle, label: "Pilih Modul Order", href: "/new-ticket" },
-        { icon: PenTool, label: "Tiket Design", href: "/new-ticket/design" },
-        { icon: Code2, label: "Software Dev", href: "/new-ticket/software-dev" },
+        { icon: PlusCircle, label: "Buat Ticket Baru", href: "/new-ticket" },
         { icon: Boxes, label: "Manajemen Aset", href: "/dashboard/asset" },
         { icon: Settings, label: "Settings", href: "#" },
     ];

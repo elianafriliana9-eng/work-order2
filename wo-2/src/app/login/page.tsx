@@ -74,6 +74,8 @@ export default function LoginPage() {
                 let redirectPath: string = DEFAULT_REDIRECTS.USER;
                 if (profile?.role === 'head_it') {
                     redirectPath = DEFAULT_REDIRECTS.ADMIN;
+                } else if (profile?.role === 'it_support') {
+                    redirectPath = '/admin/assets';
                 } else if (profile?.role === 'designer') {
                     redirectPath = '/team/design';
                 }

@@ -25,6 +25,7 @@ import {
   fetchAssetsFromDb,
   fetchRepairsFromDb,
   createRepairInDb,
+  getRepairSlaStatus,
   getStoredHandovers,
   AssetDetailDrawer,
   AssetRepairModal,
@@ -365,9 +366,16 @@ export default function UserAssetDashboardPage() {
                     [{r.assetTag}] {r.assetName} • {r.issueType}
                   </p>
                 </div>
-                <div className="text-[11px] text-muted-foreground flex items-center justify-between pt-1 border-t border-zinc-100 dark:border-zinc-800">
-                  <span>Teknisi: {r.assignedTechnician || "Menunggu penugasan"}</span>
-                  <span className="font-semibold text-primary">Lihat Track →</span>
+                <div className="text-[11px] text-muted-foreground flex items-center justify-between gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800">
+                  <span>
+                    {(() => {
+                      const sla = getRepairSlaStatus(r);
+                      return sla.targetFormatted
+                        ? `SLA IT: ${sla.targetFormatted} (${sla.label})`
+                        : "Menunggu penentuan SLA oleh Tim IT";
+                    })()}
+                  </span>
+                  <span className="font-semibold text-primary shrink-0">Lihat Track →</span>
                 </div>
               </div>
             ))}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { supabase } from "@/lib/supabase";
 import {
   Boxes,
   PlusCircle,
@@ -68,6 +69,7 @@ export default function AdminAssetsPage() {
 
   // Simulator & SOP states
   const [userRole, setUserRole] = useState<UserRolePermission>("head_it");
+  const [actorName, setActorName] = useState<string>("Admin IT");
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isSkeleton, setIsSkeleton] = useState<boolean>(false);
   const [isError, setIsError] = useState<boolean>(false);
@@ -127,6 +129,31 @@ export default function AdminAssetsPage() {
 
   useEffect(() => {
     loadData();
+    async function loadUserRole() {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role, full_name")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      const resolvedName =
+        profile?.full_name ||
+        user.user_metadata?.full_name ||
+        user.email?.split("@")[0] ||
+        "Tim IT";
+      setActorName(resolvedName);
+
+      if (profile?.role === "it_support") {
+        setUserRole("it_support");
+      } else if (profile?.role === "head_it") {
+        setUserRole("head_it");
+      }
+    }
+    loadUserRole();
   }, []);
 
   const showToast = (msg: string) => {
@@ -219,8 +246,6 @@ export default function AdminAssetsPage() {
   // Handlers for mutations (Supabase PostgreSQL)
   const handleCreateAsset = async (values: AssetFormValues) => {
     try {
-      const actorName =
-        userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
       const newAsset = await createAssetInDb(values, actorName);
       await loadData();
       showToast(
@@ -235,8 +260,6 @@ export default function AdminAssetsPage() {
   const handleUpdateAsset = async (values: AssetFormValues) => {
     if (!selectedAsset) return;
     try {
-      const actorName =
-        userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
       const updated = await updateAssetInDb(selectedAsset.id, values, actorName);
       await loadData();
       showToast(`Data aset ${updated.assetTag} berhasil diperbarui di database!`);
@@ -253,7 +276,7 @@ export default function AdminAssetsPage() {
       )
     ) {
       try {
-        await retireAssetInDb(asset.id, "Diafkirkan via menu admin aset");
+        await retireAssetInDb(asset.id, "Diafkirkan via menu admin aset", actorName);
         await loadData();
         showToast(`Aset ${asset.assetTag} telah diafkirkan.`);
       } catch (err: any) {
@@ -266,8 +289,6 @@ export default function AdminAssetsPage() {
     assetId: string,
     values: HandoverFormValues
   ) => {
-    const actorName =
-      userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
     const handover = createHandover(assetId, values, actorName);
     await loadData();
     showToast(
@@ -282,8 +303,6 @@ export default function AdminAssetsPage() {
 
   const handleCreateRepair = async (values: RepairTicketFormValues) => {
     try {
-      const actorName =
-        userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support";
       const created = await createRepairInDb(values, assets, actorName);
       await loadData();
       showToast(
@@ -563,9 +582,7 @@ export default function AdminAssetsPage() {
         isOpen={isRepairDetailOpen}
         onClose={() => setIsRepairDetailOpen(false)}
         userRole={userRole}
-        actorName={
-          userRole === "head_it" ? "Ahmad Fauzi (Head of IT)" : "Staff IT Support"
-        }
+        actorName={actorName}
         onUpdated={(updated) => {
           setSelectedRepair(updated);
           loadData();

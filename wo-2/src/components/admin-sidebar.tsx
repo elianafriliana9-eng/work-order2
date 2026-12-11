@@ -43,31 +43,77 @@ export function AdminSidebar({ userName, role }: AdminSidebarProps) {
     const config = roleConfig[role] || roleConfig.designer;
     const RoleIcon = config.icon;
 
-    const navGroups = [
-        {
-            title: "Utama",
-            items: [
-                { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
-                { href: "/admin/tickets", label: "Semua Tiket", icon: Ticket },
-            ],
-        },
-        {
-            title: "Modul Layanan",
-            items: [
-                { href: "/admin/tickets?category=Design", label: "Ticketing Design", icon: Palette },
-                { href: "/admin/it-dev", label: "Software Development", icon: Code },
-                { href: "/admin/assets", label: "Manajemen Aset", icon: Boxes },
-            ],
-        },
-        {
-            title: "Laporan & Showcase",
-            items: [
-                { href: "/admin/reports", label: "Laporan Tim", icon: FileText },
-                { href: "/admin/reporting", label: "Reporting", icon: PieChart },
-                { href: "/admin/showcase", label: "Showcase", icon: Image },
-            ],
-        },
-    ];
+    const navGroups =
+        role === "it_support"
+            ? [
+                  {
+                      title: "Manajemen Aset & Perbaikan",
+                      items: [
+                          {
+                              href: "/admin/assets",
+                              label: "Manajemen Aset",
+                              icon: Boxes,
+                          },
+                      ],
+                  },
+              ]
+            : [
+                  {
+                      title: "Utama",
+                      items: [
+                          {
+                              href: "/admin",
+                              label: "Dashboard",
+                              icon: LayoutDashboard,
+                          },
+                          {
+                              href: "/admin/tickets",
+                              label: "Semua Tiket",
+                              icon: Ticket,
+                          },
+                      ],
+                  },
+                  {
+                      title: "Modul Layanan",
+                      items: [
+                          {
+                              href: "/admin/tickets?category=Design",
+                              label: "Ticketing Design",
+                              icon: Palette,
+                          },
+                          {
+                              href: "/admin/it-dev",
+                              label: "Software Development",
+                              icon: Code,
+                          },
+                          {
+                              href: "/admin/assets",
+                              label: "Manajemen Aset",
+                              icon: Boxes,
+                          },
+                      ],
+                  },
+                  {
+                      title: "Laporan & Showcase",
+                      items: [
+                          {
+                              href: "/admin/reports",
+                              label: "Laporan Tim",
+                              icon: FileText,
+                          },
+                          {
+                              href: "/admin/reporting",
+                              label: "Reporting",
+                              icon: PieChart,
+                          },
+                          {
+                              href: "/admin/showcase",
+                              label: "Showcase",
+                              icon: Image,
+                          },
+                      ],
+                  },
+              ];
 
     async function handleLogout() {
         if (typeof document !== "undefined") {

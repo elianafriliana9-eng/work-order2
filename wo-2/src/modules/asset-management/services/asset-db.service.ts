@@ -99,6 +99,9 @@ function mapRepairRow(row: any): AssetRepairTicket {
     resolutionNotes: row.resolution_notes || "",
     estimatedCost: Number(row.estimated_cost ?? 0),
     actualCost: Number(row.actual_cost ?? 0),
+    slaDeadline: row.sla_deadline || undefined,
+    slaHours: row.sla_hours ?? undefined,
+    slaNotes: row.sla_notes || "",
     startedAt: row.started_at || undefined,
     completedAt: row.completed_at || undefined,
     timeline: Array.isArray(row.timeline)
@@ -125,6 +128,52 @@ export function computeAssetMetrics(
     ).length,
     pendingSignature,
   };
+}
+
+export interface RepairSlaStatusInfo {
+  state: "unset" | "on_track" | "warning" | "overdue" | "met" | "breached";
+  label: string;
+  targetFormatted?: string;
+}
+
+export function getRepairSlaStatus(
+  ticket: AssetRepairTicket
+): RepairSlaStatusInfo {
+  if (!ticket.slaDeadline) {
+    return { state: "unset", label: "SLA Belum Ditentukan" };
+  }
+
+  const targetDate = new Date(ticket.slaDeadline);
+  const targetFormatted = targetDate.toLocaleString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  if (ticket.status === "Selesai") {
+    const completedAt = ticket.completedAt
+      ? new Date(ticket.completedAt)
+      : new Date(ticket.updatedAt);
+    if (completedAt.getTime() <= targetDate.getTime()) {
+      return { state: "met", label: "Selesai Tepat SLA", targetFormatted };
+    }
+    return { state: "breached", label: "Selesai Lewat SLA", targetFormatted };
+  }
+
+  if (ticket.status === "Dibatalkan") {
+    return { state: "unset", label: "Dibatalkan", targetFormatted };
+  }
+
+  const diffMs = targetDate.getTime() - Date.now();
+  if (diffMs < 0) {
+    return { state: "overdue", label: "Melewati SLA", targetFormatted };
+  }
+  if (diffMs <= 24 * 60 * 60 * 1000) {
+    return { state: "warning", label: "Mendekati SLA", targetFormatted };
+  }
+  return { state: "on_track", label: "Dalam SLA", targetFormatted };
 }
 
 export function computeRepairMetrics(
@@ -479,6 +528,9 @@ export interface UpdateRepairDbPayload {
   resolutionNotes?: string;
   estimatedCost?: number;
   actualCost?: number;
+  slaDeadline?: string | null;
+  slaHours?: number | null;
+  slaNotes?: string;
   note: string;
   actor: string;
   restoreAssetCondition?: "Baik" | "Rusak Ringan" | "Rusak Berat";
@@ -512,6 +564,15 @@ export async function updateRepairInDb(
       resolution_notes: payload.resolutionNotes ?? existing.resolutionNotes,
       estimated_cost: payload.estimatedCost ?? existing.estimatedCost ?? 0,
       actual_cost: payload.actualCost ?? existing.actualCost ?? 0,
+      sla_deadline:
+        payload.slaDeadline !== undefined
+          ? payload.slaDeadline || null
+          : existing.slaDeadline || null,
+      sla_hours:
+        payload.slaHours !== undefined
+          ? payload.slaHours
+          : existing.slaHours ?? null,
+      sla_notes: payload.slaNotes ?? existing.slaNotes ?? "",
       started_at:
         existing.startedAt || (payload.status !== "Open" ? now : null),
       completed_at:

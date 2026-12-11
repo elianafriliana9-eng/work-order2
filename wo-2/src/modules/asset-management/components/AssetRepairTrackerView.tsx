@@ -18,6 +18,7 @@ import type {
   UserRolePermission,
 } from "../types/asset";
 import { repairStatuses } from "../schemas/asset-inventory.schema";
+import { getRepairSlaStatus } from "../services/asset-db.service";
 
 interface AssetRepairTrackerViewProps {
   repairs: AssetRepairTicket[];
@@ -214,7 +215,7 @@ export function AssetRepairTrackerView({
                   <th className="py-3 px-4">Tiket & Kategori</th>
                   <th className="py-3 px-4">Aset & Kendala</th>
                   <th className="py-3 px-4 hidden md:table-cell">Pelapor & Teknisi</th>
-                  <th className="py-3 px-4 hidden lg:table-cell">Biaya</th>
+                  <th className="py-3 px-4 hidden lg:table-cell">Target SLA (IT)</th>
                   <th className="py-3 px-4">Status Track</th>
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
@@ -272,10 +273,28 @@ export function AssetRepairTrackerView({
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4 hidden lg:table-cell whitespace-nowrap font-bold text-emerald-600 dark:text-emerald-400">
-                      {formatRupiah(
-                        ticket.actualCost || ticket.estimatedCost || 0
-                      )}
+                    <td className="py-3.5 px-4 hidden lg:table-cell whitespace-nowrap">
+                      {(() => {
+                        const sla = getRepairSlaStatus(ticket);
+                        const cls =
+                          sla.state === "overdue" || sla.state === "breached"
+                            ? "text-red-600 dark:text-red-400"
+                            : sla.state === "warning"
+                            ? "text-amber-600 dark:text-amber-400"
+                            : sla.state === "on_track" || sla.state === "met"
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-muted-foreground";
+                        return (
+                          <div>
+                            <div className={`font-bold text-[11px] ${cls}`}>
+                              {sla.label}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground">
+                              {sla.targetFormatted || "Klik Track untuk set SLA"}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     <td className="py-3.5 px-4 whitespace-nowrap">

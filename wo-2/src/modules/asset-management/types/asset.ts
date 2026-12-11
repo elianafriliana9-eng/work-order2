@@ -100,6 +100,9 @@ export interface AssetRepairTicket {
   resolutionNotes?: string;
   estimatedCost?: number;
   actualCost?: number;
+  slaDeadline?: string;
+  slaHours?: number;
+  slaNotes?: string;
   startedAt?: string;
   completedAt?: string;
   timeline: RepairTimelineEntry[];

@@ -49,10 +49,10 @@ export async function middleware(request: NextRequest) {
 
         if (demoRole) {
             if (isAuthPage) {
-                const target = demoRole === 'head_it' ? '/admin/assets' : '/dashboard/asset'
+                const target = (demoRole === 'head_it' || demoRole === 'it_support') ? '/admin/assets' : '/dashboard/asset'
                 return NextResponse.redirect(new URL(target, request.url))
             }
-            if (isAdminPage && demoRole !== 'head_it') {
+            if (isAdminPage && demoRole !== 'head_it' && !(demoRole === 'it_support' && path.startsWith('/admin/assets'))) {
                 return NextResponse.redirect(new URL('/dashboard/asset', request.url))
             }
             return response
@@ -84,6 +84,7 @@ export async function middleware(request: NextRequest) {
 
             let target = '/dashboard'
             if (profile?.role === 'head_it') target = '/admin'
+            else if (profile?.role === 'it_support') target = '/admin/assets'
             else if (profile?.role === 'designer') target = '/team/design'
 
             const redirectResponse = NextResponse.redirect(new URL(target, request.url))
@@ -97,7 +98,7 @@ export async function middleware(request: NextRequest) {
             return redirectResponse
         }
 
-        // Admin page: only head_it allowed
+        // Admin page: head_it allowed everywhere; it_support allowed on /admin/assets
         if (isAdminPage && user) {
             const { data: profile } = await supabase
                 .from('profiles')
@@ -105,9 +106,13 @@ export async function middleware(request: NextRequest) {
                 .eq('id', user.id)
                 .maybeSingle()
 
-            if (!profile || profile.role !== 'head_it') {
+            const isHeadIt = profile?.role === 'head_it'
+            const isItSupportOnAssets = profile?.role === 'it_support' && path.startsWith('/admin/assets')
+
+            if (!isHeadIt && !isItSupportOnAssets) {
                 let target = '/dashboard'
-                if (profile?.role === 'designer') target = '/team/design'
+                if (profile?.role === 'it_support') target = '/admin/assets'
+                else if (profile?.role === 'designer') target = '/team/design'
                 const redirectResponse = NextResponse.redirect(new URL(target, request.url))
                 response.cookies.getAll().forEach(cookie => {
                     redirectResponse.cookies.set(cookie.name, cookie.value, {

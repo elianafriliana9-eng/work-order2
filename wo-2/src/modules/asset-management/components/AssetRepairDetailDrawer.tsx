@@ -19,6 +19,7 @@ import type {
 } from "../types/asset";
 import { repairStatuses } from "../schemas/asset-inventory.schema";
 import {
+  getRepairSlaStatus,
   updateRepairInDb,
   type UpdateRepairDbPayload,
 } from "../services/asset-db.service";
@@ -46,10 +47,22 @@ export function AssetRepairDetailDrawer({
   const [diagnosisNotes, setDiagnosisNotes] = useState("");
   const [resolutionNotes, setResolutionNotes] = useState("");
   const [actualCost, setActualCost] = useState<number>(0);
+  const [slaDeadlineInput, setSlaDeadlineInput] = useState<string>("");
+  const [slaHours, setSlaHours] = useState<number | "">("");
+  const [slaNotes, setSlaNotes] = useState<string>("");
   const [timelineNote, setTimelineNote] = useState("");
   const [restoreCondition, setRestoreCondition] = useState<
     "Baik" | "Rusak Ringan" | "Rusak Berat"
   >("Baik");
+
+  const toDatetimeLocal = (iso?: string) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const offset = d.getTimezoneOffset();
+    const local = new Date(d.getTime() - offset * 60_000);
+    return local.toISOString().slice(0, 16);
+  };
 
   useEffect(() => {
     if (ticket) {
@@ -59,10 +72,19 @@ export function AssetRepairDetailDrawer({
       setDiagnosisNotes(ticket.diagnosisNotes || "");
       setResolutionNotes(ticket.resolutionNotes || "");
       setActualCost(ticket.actualCost || ticket.estimatedCost || 0);
+      setSlaDeadlineInput(toDatetimeLocal(ticket.slaDeadline));
+      setSlaHours(ticket.slaHours ?? "");
+      setSlaNotes(ticket.slaNotes || "");
       setTimelineNote("");
       setRestoreCondition("Baik");
     }
   }, [ticket]);
+
+  const applySlaPresetHours = (hours: number) => {
+    const target = new Date(Date.now() + hours * 60 * 60 * 1000);
+    setSlaHours(hours);
+    setSlaDeadlineInput(toDatetimeLocal(target.toISOString()));
+  };
 
   if (!isOpen || !ticket) return null;
 
@@ -81,6 +103,9 @@ export function AssetRepairDetailDrawer({
     e.preventDefault();
     try {
       setIsSaving(true);
+      const slaIso = slaDeadlineInput
+        ? new Date(slaDeadlineInput).toISOString()
+        : null;
       const payload: UpdateRepairDbPayload = {
         status,
         assignedTechnician,
@@ -88,9 +113,21 @@ export function AssetRepairDetailDrawer({
         diagnosisNotes,
         resolutionNotes,
         actualCost: Number(actualCost) || 0,
+        slaDeadline: slaIso,
+        slaHours: slaHours === "" ? null : Number(slaHours),
+        slaNotes,
         note:
           timelineNote.trim() ||
-          `Update progres perbaikan ke status "${status}"`,
+          (slaIso && slaIso !== ticket.slaDeadline
+            ? `Status "${status}" • Target SLA ditetapkan ke ${new Date(
+                slaIso
+              ).toLocaleString("id-ID", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}`
+            : `Update progres perbaikan ke status "${status}"`),
         actor: actorName,
         restoreAssetCondition: restoreCondition,
       };
@@ -193,6 +230,41 @@ export function AssetRepairDetailDrawer({
             </div>
           </div>
 
+          {/* SLA Target Banner */}
+          {(() => {
+            const sla = getRepairSlaStatus(ticket);
+            const tone =
+              sla.state === "overdue" || sla.state === "breached"
+                ? "bg-red-50 border-red-200 text-red-700 dark:bg-red-950/30 dark:border-red-900/50 dark:text-red-300"
+                : sla.state === "warning"
+                ? "bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-900/50 dark:text-amber-300"
+                : sla.state === "on_track" || sla.state === "met"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/30 dark:border-emerald-900/50 dark:text-emerald-300"
+                : "bg-zinc-50 border-zinc-200 text-zinc-600 dark:bg-zinc-800/50 dark:border-zinc-700 dark:text-zinc-300";
+            return (
+              <div className={`p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${tone}`}>
+                <div className="flex items-center gap-2">
+                  <Clock size={15} className="shrink-0" />
+                  <div>
+                    <div className="font-bold text-xs">{sla.label}</div>
+                    <div className="text-[11px] opacity-85">
+                      {sla.targetFormatted
+                        ? `Target Selesai IT: ${sla.targetFormatted}${
+                            ticket.slaHours ? ` (${ticket.slaHours} jam)` : ""
+                          }`
+                        : "Tim IT belum menetapkan target SLA untuk tiket ini."}
+                    </div>
+                  </div>
+                </div>
+                {ticket.slaNotes && (
+                  <div className="text-[11px] italic opacity-90">
+                    &ldquo;{ticket.slaNotes}&rdquo;
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Issue Description */}
           <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/60 dark:border-zinc-800 space-y-2">
             <h3 className="font-bold uppercase tracking-wider text-[11px] text-muted-foreground">
@@ -282,6 +354,57 @@ export function AssetRepairDetailDrawer({
                     placeholder="Internal IT / Vendor Resmi"
                     className="w-full px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700"
                   />
+                </div>
+              </div>
+
+              {/* Penentuan SLA oleh Tim IT */}
+              <div className="p-3.5 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/70 dark:border-blue-900/50 space-y-2.5">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <label className="font-bold text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
+                    <Clock size={13} /> Penentuan Target SLA (Oleh Tim IT)
+                  </label>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {[
+                      { label: "4 Jam", hours: 4 },
+                      { label: "24 Jam", hours: 24 },
+                      { label: "3 Hari", hours: 72 },
+                      { label: "7 Hari", hours: 168 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.hours}
+                        type="button"
+                        onClick={() => applySlaPresetHours(preset.hours)}
+                        className="px-2 py-1 rounded-lg text-[10px] font-bold bg-white dark:bg-zinc-900 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
+                      >
+                        +{preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                      Target Selesai SLA
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={slaDeadlineInput}
+                      onChange={(e) => setSlaDeadlineInput(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                      Catatan SLA (Opsional)
+                    </label>
+                    <input
+                      value={slaNotes}
+                      onChange={(e) => setSlaNotes(e.target.value)}
+                      placeholder="Mis: Menunggu pengiriman sparepart vendor 3 hari"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700"
+                    />
+                  </div>
                 </div>
               </div>
 

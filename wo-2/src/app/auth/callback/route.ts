@@ -54,6 +54,8 @@ export async function GET(request: Request) {
 
         if (profile?.role === 'head_it') {
             redirectPath = '/admin'
+        } else if (profile?.role === 'it_support') {
+            redirectPath = '/admin/assets'
         } else if (profile?.role === 'designer') {
             redirectPath = '/team/design'
         }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { AdminSidebar } from "@/components/admin-sidebar";
 import { supabase } from "@/lib/supabase";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 export default function AdminLayout({
     children,
@@ -14,6 +14,7 @@ export default function AdminLayout({
     const [role, setRole] = useState<string>("");
     const [loading, setLoading] = useState(true);
     const router = useRouter();
+    const pathname = usePathname();
 
     useEffect(() => {
         let isMounted = true;
@@ -49,9 +50,15 @@ export default function AdminLayout({
 
                 if (!isMounted) return;
 
-                if (profileError || !profile || profile.role !== 'head_it') {
+                const isHeadIt = profile?.role === 'head_it';
+                const isItSupport = profile?.role === 'it_support';
+                const isAssetRoute = pathname.startsWith('/admin/assets');
+
+                if (profileError || !profile || (!isHeadIt && !(isItSupport && isAssetRoute))) {
                     console.warn("Unauthorized access to admin panel:", profileError);
-                    if (profile?.role === 'designer') {
+                    if (isItSupport) {
+                        router.push("/admin/assets");
+                    } else if (profile?.role === 'designer') {
                         router.push("/team/design");
                     } else {
                         router.push("/dashboard");
@@ -69,7 +76,7 @@ export default function AdminLayout({
 
         checkAdminAccess();
         return () => { isMounted = false };
-    }, [router]);
+    }, [router, pathname]);
 
     if (loading) {
         return (

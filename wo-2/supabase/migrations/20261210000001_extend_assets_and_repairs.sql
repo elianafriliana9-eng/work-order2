@@ -279,6 +279,9 @@ CREATE TABLE IF NOT EXISTS public.asset_repairs (
     resolution_notes TEXT DEFAULT '',
     estimated_cost NUMERIC(15, 2) NOT NULL DEFAULT 0 CHECK (estimated_cost >= 0),
     actual_cost NUMERIC(15, 2) NOT NULL DEFAULT 0 CHECK (actual_cost >= 0),
+    sla_deadline TIMESTAMPTZ,
+    sla_hours INTEGER CHECK (sla_hours IS NULL OR sla_hours > 0),
+    sla_notes TEXT DEFAULT '',
     started_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
     timeline JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -303,6 +306,12 @@ CREATE TABLE IF NOT EXISTS public.asset_repairs (
         )
     )
 );
+
+-- Ensure SLA columns exist if asset_repairs was already created earlier
+ALTER TABLE public.asset_repairs
+    ADD COLUMN IF NOT EXISTS sla_deadline TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS sla_hours INTEGER,
+    ADD COLUMN IF NOT EXISTS sla_notes TEXT DEFAULT '';
 
 -- 4. INDEXES
 CREATE INDEX IF NOT EXISTS idx_assets_category ON public.assets(category);

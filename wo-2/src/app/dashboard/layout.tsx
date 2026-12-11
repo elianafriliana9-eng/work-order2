@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Sidebar } from "@/components/sidebar";
 import { supabase } from "@/lib/supabase";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 export default function DashboardLayout({
     children,
@@ -13,6 +13,7 @@ export default function DashboardLayout({
     const [userName, setUserName] = useState<string>("User");
     const [loading, setLoading] = useState(true);
     const router = useRouter();
+    const pathname = usePathname();
 
     useEffect(() => {
         async function checkUser() {
@@ -29,11 +30,25 @@ export default function DashboardLayout({
                 router.push("/login");
                 return;
             }
+
+            if (pathname === "/dashboard") {
+                const { data: profile } = await supabase
+                    .from("profiles")
+                    .select("role")
+                    .eq("id", user.id)
+                    .maybeSingle();
+
+                if (profile?.role === "it_support") {
+                    router.push("/admin/assets");
+                    return;
+                }
+            }
+
             setUserName(user.user_metadata?.full_name || user.email?.split('@')[0] || "User");
             setLoading(false);
         }
         checkUser();
-    }, [router]);
+    }, [router, pathname]);
 
     if (loading) {
         return (

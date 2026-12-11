@@ -125,6 +125,27 @@ export async function middleware(request: NextRequest) {
             }
         }
 
+        // Redirect it_support from /dashboard root to /admin/assets
+        if (path === '/dashboard' && user) {
+            const { data: profile } = await supabase
+                .from('profiles')
+                .select('role')
+                .eq('id', user.id)
+                .maybeSingle()
+
+            if (profile?.role === 'it_support') {
+                const redirectResponse = NextResponse.redirect(new URL('/admin/assets', request.url))
+                response.cookies.getAll().forEach(cookie => {
+                    redirectResponse.cookies.set(cookie.name, cookie.value, {
+                        ...cookie,
+                        sameSite: 'lax',
+                        secure: process.env.NODE_ENV === 'production'
+                    })
+                })
+                return redirectResponse
+            }
+        }
+
         // Team page: only matching team role allowed
         if (isTeamPage && user) {
             const { data: profile } = await supabase

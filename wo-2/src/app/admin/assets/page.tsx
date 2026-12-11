@@ -37,7 +37,6 @@ import {
   AssetFormModal,
   AssetHandoverModal,
   AssetQrSignatureModal,
-  StateSimulatorBar,
   AssetRepairModal,
   AssetRepairDetailDrawer,
   AssetRepairTrackerView,
@@ -67,13 +66,11 @@ export default function AdminAssetsPage() {
     totalRepairCost: 0,
   });
 
-  // Simulator & SOP states
+  // Role & Loading states
   const [userRole, setUserRole] = useState<UserRolePermission>("head_it");
   const [actorName, setActorName] = useState<string>("Admin IT");
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isSkeleton, setIsSkeleton] = useState<boolean>(false);
   const [isError, setIsError] = useState<boolean>(false);
-  const [isEmptySimulated, setIsEmptySimulated] = useState<boolean>(false);
 
   // Filters state
   const [filters, setFilters] = useState<FilterState>({
@@ -178,8 +175,6 @@ export default function AdminAssetsPage() {
 
   // Filtered assets
   const filteredAssets = useMemo(() => {
-    if (isEmptySimulated) return [];
-
     return assets.filter((asset) => {
       if (filters.search) {
         const query = filters.search.toLowerCase();
@@ -241,7 +236,7 @@ export default function AdminAssetsPage() {
 
       return true;
     });
-  }, [assets, filters, isEmptySimulated]);
+  }, [assets, filters]);
 
   // Handlers for mutations (Supabase PostgreSQL)
   const handleCreateAsset = async (values: AssetFormValues) => {
@@ -326,12 +321,6 @@ export default function AdminAssetsPage() {
       location: "",
       pic: "",
     });
-    setIsEmptySimulated(false);
-  };
-
-  const handleResetData = async () => {
-    await loadData();
-    showToast("Data inventaris & perbaikan disinkronkan ulang dari Supabase.");
   };
 
   const canManage = userRole === "head_it" || userRole === "it_support";
@@ -345,21 +334,6 @@ export default function AdminAssetsPage() {
           {toastMessage}
         </div>
       )}
-
-      {/* Developer & QA SOP State Simulator Bar */}
-      <StateSimulatorBar
-        userRole={userRole}
-        onRoleChange={setUserRole}
-        isLoading={isLoading}
-        onToggleLoading={() => setIsLoading(!isLoading)}
-        isSkeleton={isSkeleton}
-        onToggleSkeleton={() => setIsSkeleton(!isSkeleton)}
-        isError={isError}
-        onToggleError={() => setIsError(!isError)}
-        isEmptySimulated={isEmptySimulated}
-        onToggleEmpty={() => setIsEmptySimulated(!isEmptySimulated)}
-        onResetData={handleResetData}
-      />
 
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -495,8 +469,8 @@ export default function AdminAssetsPage() {
         />
       ) : (
         <>
-          {/* Summary Metric Cards (with Skeleton support) */}
-          <AssetMetrics metrics={metrics} isLoading={isSkeleton || isLoading} />
+          {/* Summary Metric Cards */}
+          <AssetMetrics metrics={metrics} isLoading={isLoading} />
 
           {/* Multi-Criteria Filters Bar */}
           <AssetFilters
@@ -511,7 +485,7 @@ export default function AdminAssetsPage() {
           {/* Main Responsive Data Table */}
           <AssetTable
             assets={filteredAssets}
-            isLoading={isSkeleton || isLoading}
+            isLoading={isLoading}
             userRole={userRole}
             onResetFilters={handleResetFilters}
             onViewDetail={(asset) => {

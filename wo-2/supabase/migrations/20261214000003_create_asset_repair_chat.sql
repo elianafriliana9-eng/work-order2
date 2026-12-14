@@ -125,4 +125,7 @@ BEGIN
     END IF;
 END $$;
 
+-- Refresh PostgREST schema cache immediately
+NOTIFY pgrst, 'reload schema';
+
 COMMIT;

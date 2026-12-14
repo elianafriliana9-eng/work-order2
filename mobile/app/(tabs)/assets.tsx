@@ -31,6 +31,7 @@ interface MobileAsset {
 
 interface MobileRepair {
   id: string;
+  work_order_id?: string | null;
   ticket_number: string;
   asset_tag: string;
   asset_name: string;
@@ -400,7 +401,10 @@ export default function AssetsAndBastScreen() {
                   onPress={() =>
                     router.push({
                       pathname: "/repair-chat/[id]",
-                      params: { id: r.id },
+                      params: {
+                        id: r.work_order_id || r.id,
+                        source: r.work_order_id ? "work_order" : "asset_repair",
+                      },
                     })
                   }
                   activeOpacity={0.8}

@@ -784,6 +784,16 @@ export async function updateRepairInDb(
   if (error) throw error;
   const updated = mapRepairRow(data);
 
+  // Keep linked work_orders status in sync (so Mobile Tiket Saya & unified chat lock stay synced)
+  if (existing.workOrderId) {
+    await supabase
+      .from("work_orders")
+      .update({
+        status: mapRepairStatusToWorkOrderStatus(payload.status),
+      })
+      .eq("id", existing.workOrderId);
+  }
+
   // Auto-sync linked asset status & condition (only when linked to a registered asset)
   if (existing.assetId) {
     if (

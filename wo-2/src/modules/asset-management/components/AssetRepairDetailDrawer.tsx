@@ -730,12 +730,10 @@ export function AssetRepairDetailDrawer({
             </form>
           )}
 
-          {/* In-App Ticket Chat (Real-time Mobile <-> Web, auto-closes when Selesai/Dibatalkan) */}
+          {/* In-App Ticket Chat (Real-time Mobile <-> Web, unified room via workOrderId || id) */}
           <AssetRepairChatPanel
-            repairId={ticket.id}
-            ticketSource={
-              ticket.source === "work_order" ? "work_order" : "asset_repair"
-            }
+            repairId={ticket.workOrderId || ticket.id}
+            ticketSource={ticket.workOrderId ? "work_order" : "asset_repair"}
             ticketStatus={ticket.status}
             userRole={userRole}
             actorName={actorName}

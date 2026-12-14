@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "DigiCare",
+    "slug": "digicare",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "workorder",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.srtcorp.workorder"
+    },
+    "android": {
+      "package": "com.srtcorp.workorder"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-asset",
+      "expo-font",
+      "expo-web-browser",
+      "@react-native-community/datetimepicker"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

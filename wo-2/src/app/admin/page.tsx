@@ -14,10 +14,16 @@ import {
     BarChart3,
     Video,
     Calendar,
+    Boxes,
+    Wrench,
+    Palette,
+    Code2,
+    FileSignature,
+    Star,
 } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { supabase } from "@/lib/supabase";
 import { ADMIN_ROLES, ROLES } from "@/lib/constants";
 
@@ -40,12 +46,36 @@ interface ReportData {
     progress_pct: number;
 }
 
+interface AssetSummaryRow {
+    id: string;
+    status: string;
+    condition: string;
+    category: string;
+    acquisition_value: number | null;
+}
+
+interface RepairSummaryRow {
+    id: string;
+    status: string;
+    repair_category: string;
+    priority: string;
+    actual_cost: number | null;
+    estimated_cost: number | null;
+    feedback_rating: number | null;
+    head_it_reported_at: string | null;
+}
+
+interface HandoverSummaryRow {
+    id: string;
+    status: string;
+}
+
 // --- Components ---
-const StatCard = ({ label, value, icon: Icon, color, index }: any) => (
+const StatCard = ({ label, value, sublabel, icon: Icon, color, index }: any) => (
     <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: index * 0.1 }}
+        transition={{ delay: index * 0.08 }}
         className="p-5 rounded-2xl border border-border bg-white dark:bg-zinc-900 shadow-sm"
     >
         <div className={`p-2 rounded-lg bg-zinc-50 dark:bg-zinc-800 ${color} w-fit mb-3`}>
@@ -53,6 +83,7 @@ const StatCard = ({ label, value, icon: Icon, color, index }: any) => (
         </div>
         <div className="text-2xl font-bold">{value}</div>
         <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</div>
+        {sublabel && <div className="text-[11px] text-muted-foreground mt-1">{sublabel}</div>}
     </motion.div>
 );
 
@@ -75,6 +106,9 @@ const QuickActionLink = ({ href, icon: Icon, title, description, isPrimary = fal
 
 export default function AdminDashboardPage() {
     const [tickets, setTickets] = useState<TicketData[]>([]);
+    const [assets, setAssets] = useState<AssetSummaryRow[]>([]);
+    const [repairs, setRepairs] = useState<RepairSummaryRow[]>([]);
+    const [handovers, setHandovers] = useState<HandoverSummaryRow[]>([]);
     const [reports, setReports] = useState<ReportData[]>([]);
     const [meetings, setMeetings] = useState<any[]>([]);
     const [role, setRole] = useState<string>("");
@@ -99,26 +133,37 @@ export default function AdminDashboardPage() {
                 const userRole = profile?.role || ROLES.DESIGNER;
                 setRole(userRole);
 
-                // Unified Ticket Query
-                let ticketQuery = supabase.from('work_orders').select('*');
-                if (userRole !== ROLES.HEAD_IT) {
-                    ticketQuery = ticketQuery.or(`assigned_to.eq.${user.id},assigned_role.eq.${userRole}`);
-                }
+                // Fetch all system data summaries in parallel
+                const [ticketRes, assetsRes, repairsRes, handoversRes] = await Promise.all([
+                    supabase
+                        .from('work_orders')
+                        .select('*')
+                        .order('created_at', { ascending: false }),
+                    supabase
+                        .from('assets')
+                        .select('id, status, condition, category, acquisition_value'),
+                    supabase
+                        .from('asset_repairs')
+                        .select('id, status, repair_category, priority, actual_cost, estimated_cost, feedback_rating, head_it_reported_at'),
+                    supabase
+                        .from('asset_handovers')
+                        .select('id, status'),
+                ]);
 
-                const { data: ticketData } = await ticketQuery.order('created_at', { ascending: false });
-                if (ticketData) {
-                    setTickets(ticketData);
-
-                    // Online meetings
+                if (ticketRes.data) {
+                    setTickets(ticketRes.data);
                     setMeetings(
-                        ticketData.filter((t: any) =>
+                        ticketRes.data.filter((t: any) =>
                             t.meeting_type === 'Online' &&
                             !['Completed', 'Rejected'].includes(t.status)
                         )
                     );
                 }
+                if (assetsRes.data) setAssets(assetsRes.data as AssetSummaryRow[]);
+                if (repairsRes.data) setRepairs(repairsRes.data as RepairSummaryRow[]);
+                if (handoversRes.data) setHandovers(handoversRes.data as HandoverSummaryRow[]);
 
-                // Fetch reports if not PIC IT (personal)
+                // Fetch personal daily reports if not Head IT
                 if (userRole !== ROLES.HEAD_IT) {
                     const { data: reportData } = await supabase
                         .from('daily_reports')
@@ -151,25 +196,81 @@ export default function AdminDashboardPage() {
     };
 
     const isHeadIT = role === ROLES.HEAD_IT;
+
+    // Module breakdowns (All Data)
+    const designTickets = tickets.filter((t) => t.category === 'Design');
+    const devTickets = tickets.filter((t) => t.category === 'Programming');
+
+    const designActive = designTickets.filter((t) => !['Completed', 'Rejected'].includes(t.status)).length;
+    const designCompleted = designTickets.filter((t) => t.status === 'Completed').length;
+    const designReview = designTickets.filter((t) => t.status === 'Review').length;
+
+    const devActive = devTickets.filter((t) => !['Completed', 'Rejected'].includes(t.status)).length;
+    const devCompleted = devTickets.filter((t) => t.status === 'Completed').length;
+    const devInProgress = devTickets.filter((t) => ['Execution', 'On Progress'].includes(t.status)).length;
+
+    const assetsActive = assets.filter((a) => a.status === 'Aktif').length;
+    const assetsInRepair = assets.filter((a) => a.status === 'Dalam Perbaikan').length;
+    const totalAssetValue = assets.reduce((sum, a) => sum + Number(a.acquisition_value || 0), 0);
+
+    const repairsOpen = repairs.filter((r) => r.status === 'Open').length;
+    const repairsInProgress = repairs.filter((r) => ['Verifikasi', 'Eksekusi', 'Diagnosa', 'Menunggu Part', 'Dalam Perbaikan', 'Testing / QC'].includes(r.status)).length;
+    const repairsResult = repairs.filter((r) => r.status === 'Result').length;
+    const repairsCompleted = repairs.filter((r) => r.status === 'Selesai').length;
+    const ratedRepairs = repairs.filter((r) => typeof r.feedback_rating === 'number' && r.feedback_rating > 0);
+    const avgRepairRating = ratedRepairs.length > 0
+        ? (ratedRepairs.reduce((s, r) => s + Number(r.feedback_rating || 0), 0) / ratedRepairs.length).toFixed(1)
+        : '—';
+
+    const pendingHandovers = handovers.filter((h) => ['pending_signatures', 'partially_signed'].includes(h.status)).length;
+    const completedHandovers = handovers.filter((h) => h.status === 'completed').length;
+
+    const totalWorkOrdersActive = tickets.filter((t) => !['Completed', 'Rejected'].includes(t.status)).length;
+    const totalWorkOrdersCompleted = tickets.filter((t) => t.status === 'Completed').length;
+
     const stats = [
-        { label: "Total Tiket", value: tickets.length, icon: Ticket, color: "text-zinc-500" },
-        { label: "Dikerjakan", value: tickets.filter((t: any) => ['Execution', 'On Progress'].includes(t.status)).length, icon: Monitor, color: "text-blue-500" },
-        { label: "Selesai", value: tickets.filter((t: any) => t.status === 'Completed').length, icon: CheckCircle2, color: "text-green-500" },
         {
-            label: isHeadIT ? "Perlu Approval" : "Dalam Review",
-            value: isHeadIT 
-                ? tickets.filter((t: any) => t.status === 'Review' && t.head_it_approval_status === 'pending').length 
-                : tickets.filter((t: any) => t.status === 'Review').length,
-            icon: Clock,
-            color: "text-amber-500"
+            label: "Total Work Order",
+            value: tickets.length,
+            sublabel: `${totalWorkOrdersActive} aktif • ${totalWorkOrdersCompleted} selesai`,
+            icon: Ticket,
+            color: "text-zinc-600",
+        },
+        {
+            label: "Inventaris Aset",
+            value: assets.length,
+            sublabel: `${assetsActive} aktif • ${assetsInRepair} perbaikan`,
+            icon: Boxes,
+            color: "text-emerald-600",
+        },
+        {
+            label: "Tiket Perbaikan Aset",
+            value: repairs.length,
+            sublabel: `${repairsOpen + repairsInProgress + repairsResult} aktif • ${repairsCompleted} selesai`,
+            icon: Wrench,
+            color: "text-amber-600",
+        },
+        {
+            label: "BAST Serah Terima",
+            value: handovers.length,
+            sublabel: `${pendingHandovers} menunggu TTD • ${completedHandovers} selesai`,
+            icon: FileSignature,
+            color: "text-purple-600",
         },
     ];
 
     const chartData = [
-        { name: 'Design', Total: tickets.filter((t: any) => t.category === 'Design' && t.status === 'Completed').length },
-        { name: 'IT Dev', Total: tickets.filter((t: any) => t.category === 'Programming' && t.status === 'Completed').length },
-        { name: 'IT Support', Total: tickets.filter((t: any) => t.category === 'Asset' && t.status === 'Completed').length },
+        { name: 'Design', Aktif: designActive, Selesai: designCompleted },
+        { name: 'Software Dev', Aktif: devActive, Selesai: devCompleted },
+        { name: 'Perbaikan Aset', Aktif: repairsOpen + repairsInProgress + repairsResult, Selesai: repairsCompleted },
     ];
+
+    const formatRupiah = (val: number) =>
+        new Intl.NumberFormat('id-ID', {
+            style: 'currency',
+            currency: 'IDR',
+            maximumFractionDigits: 0,
+        }).format(val);
 
     if (loading) return <div className="p-10 text-center animate-pulse">Loading dashboard...</div>;
 
@@ -180,7 +281,7 @@ export default function AdminDashboardPage() {
                     {isHeadIT ? `Selamat datang, ${userName}` : `Halo, ${userName}!`}
                 </h1>
                 <p className="text-muted-foreground mt-1">
-                    {isHeadIT ? "Overview seluruh project tim IT." : "Ini adalah project yang ditugaskan kepada Anda."}
+                    Summary seluruh data operasional: Ticketing Design, Software Development, Inventaris Aset, Perbaikan & BAST.
                 </p>
             </header>
 
@@ -190,25 +291,137 @@ export default function AdminDashboardPage() {
                 ))}
             </div>
 
-            {isHeadIT && (
-                <section>
-                    <div className="flex items-center gap-2 mb-5">
-                        <BarChart3 size={20} className="text-zinc-500" />
-                        <h2 className="text-lg font-bold">Project Selesai Per Divisi</h2>
-                    </div>
-                    <div className="bg-white dark:bg-zinc-900 border border-border rounded-2xl p-6 shadow-sm h-[300px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
-                                <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#6b7280' }} tickLine={false} axisLine={false} />
-                                <YAxis tick={{ fontSize: 12, fill: '#6b7280' }} tickLine={false} axisLine={false} allowDecimals={false} />
-                                <Tooltip cursor={{ fill: 'transparent' }} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
-                                <Bar dataKey="Total" fill="var(--primary)" radius={[4, 4, 0, 0]} barSize={40} />
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </div>
-                </section>
-            )}
+            {/* Summary All Data Per Modul */}
+            <section>
+                <div className="flex items-center gap-2 mb-5">
+                    <TrendingUp size={20} className="text-zinc-500" />
+                    <h2 className="text-lg font-bold">Summary Data Per Modul</h2>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* Design Summary */}
+                    <Link
+                        href="/admin/tickets?category=Design"
+                        className="p-5 rounded-2xl border border-border bg-white dark:bg-zinc-900 shadow-sm hover:shadow-md transition-all space-y-4 group"
+                    >
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2.5">
+                                <div className="p-2.5 rounded-xl bg-pink-50 dark:bg-pink-950/50 text-pink-600 dark:text-pink-400">
+                                    <Palette size={18} />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-sm">Ticketing Design</h3>
+                                    <p className="text-[11px] text-muted-foreground">Total {designTickets.length} tiket</p>
+                                </div>
+                            </div>
+                            <ArrowRight size={15} className="text-muted-foreground group-hover:translate-x-1 transition-transform" />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border text-center">
+                            <div className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                                <div className="text-base font-black">{designActive}</div>
+                                <div className="text-[10px] text-muted-foreground font-semibold">Aktif</div>
+                            </div>
+                            <div className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                                <div className="text-base font-black text-amber-600">{designReview}</div>
+                                <div className="text-[10px] text-muted-foreground font-semibold">Review</div>
+                            </div>
+                            <div className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                                <div className="text-base font-black text-emerald-600">{designCompleted}</div>
+                                <div className="text-[10px] text-muted-foreground font-semibold">Selesai</div>
+                            </div>
+                        </div>
+                    </Link>
+
+                    {/* Software Dev Summary */}
+                    <Link
+                        href="/admin/it-dev"
+                        className="p-5 rounded-2xl border border-border bg-white dark:bg-zinc-900 shadow-sm hover:shadow-md transition-all space-y-4 group"
+                    >
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2.5">
+                                <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400">
+                                    <Code2 size={18} />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-sm">Software Development</h3>
+                                    <p className="text-[11px] text-muted-foreground">Total {devTickets.length} tiket</p>
+                                </div>
+                            </div>
+                            <ArrowRight size={15} className="text-muted-foreground group-hover:translate-x-1 transition-transform" />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border text-center">
+                            <div className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                                <div className="text-base font-black">{devActive}</div>
+                                <div className="text-[10px] text-muted-foreground font-semibold">Aktif</div>
+                            </div>
+                            <div className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                                <div className="text-base font-black text-blue-600">{devInProgress}</div>
+                                <div className="text-[10px] text-muted-foreground font-semibold">Eksekusi</div>
+                            </div>
+                            <div className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                                <div className="text-base font-black text-emerald-600">{devCompleted}</div>
+                                <div className="text-[10px] text-muted-foreground font-semibold">Selesai</div>
+                            </div>
+                        </div>
+                    </Link>
+
+                    {/* Asset Management & Repair Summary */}
+                    <Link
+                        href="/admin/assets"
+                        className="p-5 rounded-2xl border border-border bg-white dark:bg-zinc-900 shadow-sm hover:shadow-md transition-all space-y-4 group"
+                    >
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2.5">
+                                <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400">
+                                    <Boxes size={18} />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-sm">Aset & Perbaikan</h3>
+                                    <p className="text-[11px] text-muted-foreground">Nilai aset {formatRupiah(totalAssetValue)}</p>
+                                </div>
+                            </div>
+                            <ArrowRight size={15} className="text-muted-foreground group-hover:translate-x-1 transition-transform" />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border text-center">
+                            <div className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                                <div className="text-base font-black text-amber-600">{repairsOpen + repairsInProgress}</div>
+                                <div className="text-[10px] text-muted-foreground font-semibold">Proses</div>
+                            </div>
+                            <div className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                                <div className="text-base font-black text-purple-600">{repairsResult}</div>
+                                <div className="text-[10px] text-muted-foreground font-semibold">Result</div>
+                            </div>
+                            <div className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60">
+                                <div className="text-base font-black text-emerald-600 flex items-center justify-center gap-0.5">
+                                    <Star size={12} className="fill-amber-400 text-amber-500" />
+                                    {avgRepairRating}
+                                </div>
+                                <div className="text-[10px] text-muted-foreground font-semibold">Feedback</div>
+                            </div>
+                        </div>
+                    </Link>
+                </div>
+            </section>
+
+            {/* Grafik Summary Semua Modul */}
+            <section>
+                <div className="flex items-center gap-2 mb-5">
+                    <BarChart3 size={20} className="text-zinc-500" />
+                    <h2 className="text-lg font-bold">Ringkasan Tiket Aktif vs Selesai Per Modul</h2>
+                </div>
+                <div className="bg-white dark:bg-zinc-900 border border-border rounded-2xl p-6 shadow-sm h-[300px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
+                            <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#6b7280' }} tickLine={false} axisLine={false} />
+                            <YAxis tick={{ fontSize: 12, fill: '#6b7280' }} tickLine={false} axisLine={false} allowDecimals={false} />
+                            <Tooltip cursor={{ fill: 'transparent' }} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
+                            <Legend wrapperStyle={{ fontSize: '12px' }} />
+                            <Bar dataKey="Aktif" fill="#f59e0b" radius={[4, 4, 0, 0]} barSize={32} />
+                            <Bar dataKey="Selesai" fill="#10b981" radius={[4, 4, 0, 0]} barSize={32} />
+                        </BarChart>
+                    </ResponsiveContainer>
+                </div>
+            </section>
 
             {/* Meeting Hari Ini */}
             {meetings.length > 0 && (

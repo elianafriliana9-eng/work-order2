@@ -15,14 +15,12 @@ import {
   AssetMetricsData as MetricsType,
   AssetRepairTicket,
   RepairMetrics,
-  RepairTicketFormValues,
   UserRolePermission,
   fetchAssetsFromDb,
   createAssetInDb,
   updateAssetInDb,
   retireAssetInDb,
   fetchRepairsFromDb,
-  createRepairInDb,
   computeAssetMetrics,
   computeRepairMetrics,
   createHandover,
@@ -37,7 +35,6 @@ import {
   AssetFormModal,
   AssetHandoverModal,
   AssetQrSignatureModal,
-  AssetRepairModal,
   AssetRepairDetailDrawer,
   AssetRepairTrackerView,
 } from "@/modules/asset-management";
@@ -91,7 +88,6 @@ export default function AdminAssetsPage() {
   const [formMode, setFormMode] = useState<"create" | "edit">("create");
   const [isHandoverOpen, setIsHandoverOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
-  const [isRepairModalOpen, setIsRepairModalOpen] = useState(false);
   const [selectedRepair, setSelectedRepair] = useState<AssetRepairTicket | null>(null);
   const [isRepairDetailOpen, setIsRepairDetailOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -176,17 +172,19 @@ export default function AdminAssetsPage() {
   // Filtered assets
   const filteredAssets = useMemo(() => {
     return assets.filter((asset) => {
-      if (filters.search) {
-        const query = filters.search.toLowerCase();
-        const matchesTag = asset.assetTag.toLowerCase().includes(query);
-        const matchesName = asset.name.toLowerCase().includes(query);
-        const matchesSerial = asset.serialNumber.toLowerCase().includes(query);
+      if (filters.search.trim()) {
+        const query = filters.search.trim().toLowerCase();
+        const matchesTag = (asset.assetTag || "").toLowerCase().includes(query);
+        const matchesName = (asset.name || "").toLowerCase().includes(query);
+        const matchesPic = (asset.currentPic || "").toLowerCase().includes(query);
+        const matchesSerial = (asset.serialNumber || "").toLowerCase().includes(query);
         const matchesBrand = (asset.brand || "").toLowerCase().includes(query);
-        const matchesModel = asset.brandModel.toLowerCase().includes(query);
-        const matchesSpecs = asset.specs.toLowerCase().includes(query);
+        const matchesModel = (asset.brandModel || "").toLowerCase().includes(query);
+        const matchesSpecs = (asset.specs || "").toLowerCase().includes(query);
         if (
           !matchesTag &&
           !matchesName &&
+          !matchesPic &&
           !matchesSerial &&
           !matchesBrand &&
           !matchesModel &&
@@ -296,20 +294,6 @@ export default function AdminAssetsPage() {
     }
   };
 
-  const handleCreateRepair = async (values: RepairTicketFormValues) => {
-    try {
-      const created = await createRepairInDb(values, assets, actorName);
-      await loadData();
-      showToast(
-        `Tiket perbaikan ${created.ticketNumber} (${created.repairCategory}) berhasil disimpan ke database!`
-      );
-      setActiveTab("repairs");
-    } catch (err: any) {
-      alert("Gagal membuat tiket perbaikan di database: " + (err?.message || err));
-      throw err;
-    }
-  };
-
   const handleResetFilters = () => {
     setFilters({
       search: "",
@@ -366,29 +350,17 @@ export default function AdminAssetsPage() {
           </button>
 
           {canManage ? (
-            <>
-              <button
-                onClick={() => {
-                  setSelectedAsset(null);
-                  setIsRepairModalOpen(true);
-                }}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors"
-              >
-                <Wrench size={15} />
-                Tiket Perbaikan
-              </button>
-              <button
-                onClick={() => {
-                  setSelectedAsset(null);
-                  setFormMode("create");
-                  setIsFormOpen(true);
-                }}
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity shadow-sm"
-              >
-                <PlusCircle size={16} />
-                Registrasi Aset Baru
-              </button>
-            </>
+            <button
+              onClick={() => {
+                setSelectedAsset(null);
+                setFormMode("create");
+                setIsFormOpen(true);
+              }}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity shadow-sm"
+            >
+              <PlusCircle size={16} />
+              Registrasi Aset Baru
+            </button>
           ) : (
             <div
               className="text-xs px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-muted-foreground font-medium"
@@ -458,10 +430,6 @@ export default function AdminAssetsPage() {
           repairs={repairs}
           metrics={repairMetrics}
           userRole={userRole}
-          onCreateNew={() => {
-            setSelectedAsset(null);
-            setIsRepairModalOpen(true);
-          }}
           onSelectTicket={(ticket) => {
             setSelectedRepair(ticket);
             setIsRepairDetailOpen(true);
@@ -505,10 +473,6 @@ export default function AdminAssetsPage() {
               setSelectedAsset(asset);
               setIsQrModalOpen(true);
             }}
-            onCreateRepair={(asset) => {
-              setSelectedAsset(asset);
-              setIsRepairModalOpen(true);
-            }}
             onRetire={handleRetireAsset}
           />
         </>
@@ -533,21 +497,6 @@ export default function AdminAssetsPage() {
           setIsDetailOpen(false);
           setIsQrModalOpen(true);
         }}
-        onCreateRepair={(asset) => {
-          setIsDetailOpen(false);
-          setSelectedAsset(asset);
-          setIsRepairModalOpen(true);
-        }}
-      />
-
-      {/* Asset Repair Create Modal */}
-      <AssetRepairModal
-        isOpen={isRepairModalOpen}
-        onClose={() => setIsRepairModalOpen(false)}
-        onSubmit={handleCreateRepair}
-        assets={assets}
-        preselectedAsset={selectedAsset}
-        isAdminMode={canManage}
       />
 
       {/* Asset Repair Track Detail Drawer */}

@@ -27,6 +27,7 @@ import { motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import RevisionHistory from "@/components/revision-history";
 import { DesignApprovalModal } from "@/modules/design";
+import { AssetRepairChatPanel } from "@/modules/asset-management";
 
 const STATUS_FLOW = ['Open', 'Verified', 'Execution', 'Review', 'Completed'];
 
@@ -36,6 +37,7 @@ export default function AdminTicketDetailPage() {
     const [ticket, setTicket] = useState<any>(null);
     const [attachments, setAttachments] = useState<any[]>([]);
     const [role, setRole] = useState("");
+    const [actorName, setActorName] = useState("Admin IT");
     const [loading, setLoading] = useState(true);
     const [updating, setUpdating] = useState(false);
     const [now, setNow] = useState(new Date());
@@ -53,10 +55,16 @@ export default function AdminTicketDetailPage() {
 
             const { data: profile } = await supabase
                 .from('profiles')
-                .select('role')
+                .select('role, full_name')
                 .eq('id', user.id)
                 .single();
             setRole(profile?.role || 'designer');
+            setActorName(
+                profile?.full_name ||
+                    user.user_metadata?.full_name ||
+                    user.email?.split('@')[0] ||
+                    'Admin IT'
+            );
 
             const { data: woData } = await supabase
                 .from('work_orders')
@@ -379,6 +387,25 @@ export default function AdminTicketDetailPage() {
                         {ticket.description}
                     </div>
                 </div>
+
+                {/* In-App Chat for Asset Management Tickets (synced real-time with Mobile) */}
+                {ticket.category === 'Asset' && (
+                    <div className="mb-6">
+                        <AssetRepairChatPanel
+                            repairId={ticket.id}
+                            ticketSource="work_order"
+                            ticketStatus={ticket.status}
+                            userRole={
+                                role === 'head_it'
+                                    ? 'head_it'
+                                    : role === 'it_support'
+                                    ? 'it_support'
+                                    : 'employee'
+                            }
+                            actorName={actorName}
+                        />
+                    </div>
+                )}
 
                 {/* Design Detail */}
                 {ticket.category === 'Design' && (ticket.concept || ticket.primary_color || ticket.secondary_color) && (

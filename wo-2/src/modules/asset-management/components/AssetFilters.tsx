@@ -61,7 +61,7 @@ export function AssetFilters({
             type="text"
             value={filters.search}
             onChange={(e) => onChange({ ...filters, search: e.target.value })}
-            placeholder="Cari Nama Aset, Serial Number, atau Tag AST (mis: AST-2026-001)..."
+            placeholder="Cari Nama Aset, Nama PIC, Serial Number, atau Tag AST (mis: AST-2026-001)..."
             className="w-full pl-10 pr-9 py-2.5 bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 transition-all placeholder:text-muted-foreground"
           />
           {filters.search && (

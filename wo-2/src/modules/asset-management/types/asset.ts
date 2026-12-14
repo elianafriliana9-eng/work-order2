@@ -60,12 +60,16 @@ export type RepairCategory = "Hardware" | "Software";
 
 export type RepairStatus =
   | "Open"
+  | "Verifikasi"
+  | "Eksekusi"
+  | "Result"
+  | "Selesai"
+  | "Dibatalkan"
+  // Legacy statuses kept for backward compatibility
   | "Diagnosa"
   | "Menunggu Part"
   | "Dalam Perbaikan"
-  | "Testing / QC"
-  | "Selesai"
-  | "Dibatalkan";
+  | "Testing / QC";
 
 export type RepairPriority = "P1" | "P2" | "P3";
 
@@ -79,6 +83,8 @@ export interface RepairTimelineEntry {
 
 export interface AssetRepairTicket {
   id: string;
+  source?: "asset_repair" | "work_order";
+  workOrderId?: string;
   ticketNumber: string; // e.g. "RPR-2026-001"
   assetId: string;
   assetTag: string;
@@ -104,7 +110,15 @@ export interface AssetRepairTicket {
   slaHours?: number;
   slaNotes?: string;
   startedAt?: string;
+  verifiedAt?: string;
+  verifiedBy?: string;
+  resultAt?: string;
   completedAt?: string;
+  feedbackRating?: number;
+  feedbackComment?: string;
+  feedbackConfirmed?: boolean;
+  feedbackSubmittedAt?: string;
+  headItReportedAt?: string;
   timeline: RepairTimelineEntry[];
   updatedAt: string;
 }

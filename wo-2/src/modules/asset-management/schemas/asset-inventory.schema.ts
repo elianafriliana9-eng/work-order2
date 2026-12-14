@@ -40,10 +40,9 @@ export const repairCategories = ["Hardware", "Software"] as const;
 
 export const repairStatuses = [
   "Open",
-  "Diagnosa",
-  "Menunggu Part",
-  "Dalam Perbaikan",
-  "Testing / QC",
+  "Verifikasi",
+  "Eksekusi",
+  "Result",
   "Selesai",
   "Dibatalkan",
 ] as const;

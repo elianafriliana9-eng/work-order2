@@ -9,10 +9,19 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.srtcorp.workorder"
+      "bundleIdentifier": "com.srtcorp.workorder",
+      "infoPlist": {
+        "NSCameraUsageDescription": "DigiCare memerlukan akses kamera untuk Online Meeting LiveKit.",
+        "NSMicrophoneUsageDescription": "DigiCare memerlukan akses mikrofon untuk Online Meeting LiveKit."
+      }
     },
     "android": {
-      "package": "com.srtcorp.workorder"
+      "package": "com.srtcorp.workorder",
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS"
+      ]
     },
     "plugins": [
       "expo-router",

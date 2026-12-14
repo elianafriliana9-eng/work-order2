@@ -38,5 +38,6 @@ export * from "./components/QrCodeSvg";
 export * from "./components/StateSimulatorBar";
 export * from "./components/AssetRepairModal";
 export * from "./components/AssetRepairDetailDrawer";
+export * from "./components/AssetRepairChatPanel";
 export * from "./components/AssetRepairTrackerView";
 export * from "./components/AssetTicketForm";

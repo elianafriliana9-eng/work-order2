@@ -23,7 +23,7 @@ import { getRepairSlaStatus } from "../services/asset-db.service";
 interface AssetRepairTrackerViewProps {
   repairs: AssetRepairTicket[];
   metrics: RepairMetrics;
-  onCreateNew: () => void;
+  onCreateNew?: () => void;
   onSelectTicket: (ticket: AssetRepairTicket) => void;
   userRole: UserRolePermission;
 }
@@ -65,9 +65,13 @@ export function AssetRepairTrackerView({
     switch (status) {
       case "Selesai":
         return "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300";
+      case "Result":
+        return "bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300";
+      case "Eksekusi":
       case "Dalam Perbaikan":
       case "Testing / QC":
         return "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300";
+      case "Verifikasi":
       case "Diagnosa":
       case "Menunggu Part":
         return "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300";
@@ -163,13 +167,15 @@ export function AssetRepairTrackerView({
             ))}
           </div>
 
-          <button
-            onClick={onCreateNew}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-amber-600 text-white hover:bg-amber-700 transition-colors shadow-xs"
-          >
-            <PlusCircle size={15} />
-            Buat Tiket Perbaikan
-          </button>
+          {onCreateNew && (
+            <button
+              onClick={onCreateNew}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-amber-600 text-white hover:bg-amber-700 transition-colors shadow-xs"
+            >
+              <PlusCircle size={15} />
+              Buat Tiket Perbaikan
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
@@ -305,8 +311,17 @@ export function AssetRepairTrackerView({
                       >
                         {ticket.status}
                       </span>
-                      <div className="text-[10px] text-muted-foreground mt-0.5">
-                        {ticket.timeline.length} log progres
+                      <div className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1.5">
+                        <span>{ticket.timeline.length} log progres</span>
+                        {ticket.feedbackRating ? (
+                          <span className="font-bold text-amber-600 dark:text-amber-400">
+                            · ★ {ticket.feedbackRating}/5
+                          </span>
+                        ) : ticket.status === "Result" ? (
+                          <span className="font-bold text-purple-600 dark:text-purple-400">
+                            · Menunggu Feedback
+                          </span>
+                        ) : null}
                       </div>
                     </td>
 

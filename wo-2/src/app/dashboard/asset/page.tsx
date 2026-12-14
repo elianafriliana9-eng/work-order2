@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
   Boxes,
@@ -15,6 +15,8 @@ import {
   HardDrive,
   Cpu,
   CheckCircle2,
+  Search,
+  X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import {
@@ -25,7 +27,9 @@ import {
   fetchAssetsFromDb,
   fetchRepairsFromDb,
   createRepairInDb,
+  REPAIR_WORKFLOW_STEPS,
   getRepairSlaStatus,
+  getRepairWorkflowStepIndex,
   getStoredHandovers,
   AssetDetailDrawer,
   AssetRepairModal,
@@ -43,6 +47,7 @@ export default function UserAssetDashboardPage() {
   const [isRepairDetailOpen, setIsRepairDetailOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const [currentUserName, setCurrentUserName] = useState("Karyawan");
   const [currentUserEmail, setCurrentUserEmail] = useState("");
@@ -102,6 +107,17 @@ export default function UserAssetDashboardPage() {
 
   // RLS on Supabase already scopes assets/repairs to the current user (or all for IT admin)
   const myAssets = assets;
+  const filteredAssets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return myAssets;
+    return myAssets.filter(
+      (a) =>
+        (a.name || "").toLowerCase().includes(q) ||
+        (a.currentPic || "").toLowerCase().includes(q) ||
+        (a.assetTag || "").toLowerCase().includes(q) ||
+        (a.brandModel || "").toLowerCase().includes(q)
+    );
+  }, [myAssets, searchQuery]);
   const myRepairs = repairs;
 
   // Pending sign requests for current user (or any pending in demo)
@@ -212,9 +228,35 @@ export default function UserAssetDashboardPage() {
 
       {/* My Assets Grid */}
       <div className="space-y-3">
-        <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wider text-xs">
-          Perangkat Yang Sedang Anda Gunakan ({myAssets.length})
-        </h2>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h2 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wider">
+            Perangkat Yang Sedang Anda Gunakan ({filteredAssets.length}
+            {searchQuery.trim() ? ` / ${myAssets.length}` : ""})
+          </h2>
+
+          <div className="relative w-full sm:w-72">
+            <Search
+              size={15}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama aset, PIC, atau tag..."
+              className="w-full pl-9 pr-8 py-2 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 placeholder:text-muted-foreground"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                title="Hapus pencarian"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        </div>
 
         {isLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -229,19 +271,23 @@ export default function UserAssetDashboardPage() {
               </div>
             ))}
           </div>
-        ) : myAssets.length === 0 ? (
+        ) : filteredAssets.length === 0 ? (
           <div className="p-8 text-center bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl space-y-2">
             <Laptop size={32} className="mx-auto text-muted-foreground" />
             <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-              Belum Ada Aset Terdaftar Atas Nama Anda
+              {searchQuery.trim()
+                ? "Aset Tidak Ditemukan"
+                : "Belum Ada Aset Terdaftar Atas Nama Anda"}
             </h3>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              Hubungi tim IT jika Anda telah menerima perangkat namun belum tercatat pada Berita Acara Serah Terima.
+              {searchQuery.trim()
+                ? `Tidak ada aset yang cocok dengan kata kunci "${searchQuery}".`
+                : "Hubungi tim IT jika Anda telah menerima perangkat namun belum tercatat pada Berita Acara Serah Terima."}
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {myAssets.map((asset) => (
+            {filteredAssets.map((asset) => (
               <div
                 key={asset.id}
                 className="p-5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:shadow-md transition-shadow flex flex-col justify-between"
@@ -325,14 +371,21 @@ export default function UserAssetDashboardPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {myRepairs.map((r) => (
+            {myRepairs.map((r) => {
+              const stepIdx = getRepairWorkflowStepIndex(r.status);
+              const needsFeedback = r.status === "Result" && !r.feedbackSubmittedAt;
+              return (
               <div
                 key={r.id}
                 onClick={() => {
                   setSelectedRepair(r);
                   setIsRepairDetailOpen(true);
                 }}
-                className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:shadow-md transition-all cursor-pointer space-y-2"
+                className={`p-4 rounded-2xl bg-white dark:bg-zinc-900 border hover:shadow-md transition-all cursor-pointer space-y-2.5 ${
+                  needsFeedback
+                    ? "border-purple-400 dark:border-purple-700 ring-1 ring-purple-200 dark:ring-purple-900/50"
+                    : "border-zinc-200 dark:border-zinc-800"
+                }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -354,7 +407,15 @@ export default function UserAssetDashboardPage() {
                       {r.repairCategory}
                     </span>
                   </div>
-                  <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                      r.status === "Selesai"
+                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        : r.status === "Result"
+                        ? "bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                    }`}
+                  >
                     {r.status}
                   </span>
                 </div>
@@ -366,19 +427,63 @@ export default function UserAssetDashboardPage() {
                     [{r.assetTag}] {r.assetName} • {r.issueType}
                   </p>
                 </div>
+
+                {/* Compact Tracking Stepper */}
+                {r.status !== "Dibatalkan" && (
+                  <div className="grid grid-cols-5 gap-1 pt-1">
+                    {REPAIR_WORKFLOW_STEPS.map((st, idx) => {
+                      const done = stepIdx > idx || (stepIdx === 4 && idx === 4);
+                      const active = stepIdx === idx && stepIdx < 4;
+                      return (
+                        <div key={st.key} className="space-y-1">
+                          <div
+                            className={`h-1.5 rounded-full ${
+                              done
+                                ? "bg-emerald-500"
+                                : active
+                                ? "bg-zinc-900 dark:bg-zinc-100"
+                                : "bg-zinc-200 dark:bg-zinc-800"
+                            }`}
+                          />
+                          <div
+                            className={`text-[9px] text-center truncate font-semibold ${
+                              done
+                                ? "text-emerald-700 dark:text-emerald-400"
+                                : active
+                                ? "text-zinc-900 dark:text-zinc-100"
+                                : "text-muted-foreground"
+                            }`}
+                          >
+                            {st.shortLabel}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <div className="text-[11px] text-muted-foreground flex items-center justify-between gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800">
                   <span>
-                    {(() => {
-                      const sla = getRepairSlaStatus(r);
-                      return sla.targetFormatted
-                        ? `SLA IT: ${sla.targetFormatted} (${sla.label})`
-                        : "Menunggu penentuan SLA oleh Tim IT";
-                    })()}
+                    {r.feedbackRating
+                      ? `Feedback ★ ${r.feedbackRating}/5 • Report ke Head IT`
+                      : (() => {
+                          const sla = getRepairSlaStatus(r);
+                          return sla.targetFormatted
+                            ? `SLA IT: ${sla.targetFormatted} (${sla.label})`
+                            : "Menunggu penentuan SLA oleh Tim IT";
+                        })()}
                   </span>
-                  <span className="font-semibold text-primary shrink-0">Lihat Track →</span>
+                  <span
+                    className={`font-bold shrink-0 ${
+                      needsFeedback ? "text-purple-600 dark:text-purple-400" : "text-primary"
+                    }`}
+                  >
+                    {needsFeedback ? "Isi Feedback →" : "Lihat Track →"}
+                  </span>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -408,12 +513,24 @@ export default function UserAssetDashboardPage() {
         isAdminMode={false}
       />
 
-      {/* Repair Track Detail Drawer (Read-Only for Employee) */}
+      {/* Repair Track Detail Drawer (Tracking & Feedback for Employee) */}
       <AssetRepairDetailDrawer
         ticket={selectedRepair}
         isOpen={isRepairDetailOpen}
         onClose={() => setIsRepairDetailOpen(false)}
-        onUpdated={() => loadAll()}
+        onUpdated={(updated) => {
+          setSelectedRepair(updated);
+          loadAll();
+          if (updated.feedbackSubmittedAt && updated.status === "Selesai") {
+            showToast(
+              `Feedback untuk ${updated.ticketNumber} terkirim! Report otomatis diteruskan ke Head IT.`
+            );
+          } else if (updated.status === "Eksekusi") {
+            showToast(
+              `Tiket ${updated.ticketNumber} dikembalikan ke tahap Eksekusi IT Support.`
+            );
+          }
+        }}
         userRole="employee"
         actorName={currentUserName}
       />

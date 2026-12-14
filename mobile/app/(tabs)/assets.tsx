@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -24,6 +26,7 @@ interface MobileAsset {
   status: string;
   purchase_year: number;
   purchase_price_range: string;
+  current_pic?: string | null;
 }
 
 interface MobileRepair {
@@ -34,8 +37,42 @@ interface MobileRepair {
   repair_category: "Hardware" | "Software";
   issue_title: string;
   status: string;
+  resolution_notes?: string | null;
   sla_deadline: string | null;
   assigned_technician: string | null;
+  feedback_rating?: number | null;
+  feedback_comment?: string | null;
+  feedback_submitted_at?: string | null;
+  head_it_reported_at?: string | null;
+}
+
+const REPAIR_STEPS = [
+  "Terbit",
+  "Verifikasi",
+  "Eksekusi",
+  "Result",
+  "Feedback",
+] as const;
+
+function getRepairStepIndex(status: string): number {
+  switch (status) {
+    case "Open":
+      return 0;
+    case "Verifikasi":
+    case "Diagnosa":
+      return 1;
+    case "Eksekusi":
+    case "Menunggu Part":
+    case "Dalam Perbaikan":
+    case "Testing / QC":
+      return 2;
+    case "Result":
+      return 3;
+    case "Selesai":
+      return 4;
+    default:
+      return -1;
+  }
 }
 
 interface MobilePendingBast {
@@ -55,7 +92,30 @@ export default function AssetsAndBastScreen() {
   const [assets, setAssets] = useState<MobileAsset[]>([]);
   const [repairs, setRepairs] = useState<MobileRepair[]>([]);
   const [pendingBasts, setPendingBasts] = useState<MobilePendingBast[]>([]);
+  const [search, setSearch] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+
+  // Feedback Ticket modal state
+  const [feedbackTarget, setFeedbackTarget] = useState<MobileRepair | null>(
+    null
+  );
+  const [fbRating, setFbRating] = useState(5);
+  const [fbConfirmed, setFbConfirmed] = useState(true);
+  const [fbComment, setFbComment] = useState("");
+  const [submittingFb, setSubmittingFb] = useState(false);
+
+  const filteredAssets = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return assets;
+    return assets.filter(
+      (a) =>
+        (a.name || "").toLowerCase().includes(q) ||
+        (a.current_pic || "").toLowerCase().includes(q) ||
+        (a.asset_tag || "").toLowerCase().includes(q) ||
+        (a.brand || "").toLowerCase().includes(q) ||
+        (a.category || "").toLowerCase().includes(q)
+    );
+  }, [assets, search]);
 
   const loadAll = useCallback(async () => {
     if (!user) return;
@@ -147,6 +207,40 @@ export default function AssetsAndBastScreen() {
     );
   };
 
+  const openFeedbackModal = (repair: MobileRepair) => {
+    setFeedbackTarget(repair);
+    setFbRating(5);
+    setFbConfirmed(true);
+    setFbComment("");
+  };
+
+  const handleSubmitFeedback = async () => {
+    if (!feedbackTarget) return;
+    setSubmittingFb(true);
+    try {
+      const { error } = await supabase.rpc("submit_repair_feedback", {
+        p_repair_id: feedbackTarget.id,
+        p_rating: fbRating,
+        p_comment: fbComment.trim(),
+        p_confirmed: fbConfirmed,
+      });
+      if (error) {
+        Alert.alert("Gagal Mengirim Feedback", error.message);
+        return;
+      }
+      setFeedbackTarget(null);
+      Alert.alert(
+        "Feedback Terkirim",
+        fbConfirmed
+          ? `Terima kasih! Tiket ${feedbackTarget.ticket_number} selesai & report otomatis telah dikirim ke Head IT.`
+          : `Tiket ${feedbackTarget.ticket_number} dikembalikan ke tahap Eksekusi IT Support.`
+      );
+      loadAll();
+    } finally {
+      setSubmittingFb(false);
+    }
+  };
+
   return (
     <ScrollView
       style={styles.container}
@@ -204,40 +298,180 @@ export default function AssetsAndBastScreen() {
         {repairs.length === 0 ? (
           <Text style={styles.empty}>Belum ada tiket perbaikan aset.</Text>
         ) : (
-          repairs.map((r) => (
-            <View key={r.id} style={styles.card}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.mono}>{r.ticket_number}</Text>
-                <Text style={styles.statusChip}>{r.status}</Text>
+          repairs.map((r) => {
+            const stepIdx = getRepairStepIndex(r.status);
+            const needsFeedback =
+              r.status === "Result" && !r.feedback_submitted_at;
+
+            return (
+              <View
+                key={r.id}
+                style={[styles.card, needsFeedback && styles.cardHighlight]}
+              >
+                <View style={styles.rowBetween}>
+                  <Text style={styles.mono}>{r.ticket_number}</Text>
+                  <Text
+                    style={[
+                      styles.statusChip,
+                      r.status === "Selesai" && styles.statusChipDone,
+                      r.status === "Result" && styles.statusChipResult,
+                    ]}
+                  >
+                    {r.status}
+                  </Text>
+                </View>
+                <Text style={styles.itemTitle}>{r.issue_title}</Text>
+                <Text style={styles.meta}>
+                  {r.repair_category} • [{r.asset_tag}] {r.asset_name}
+                </Text>
+
+                {/* 5-Step Tracking Stepper */}
+                {r.status !== "Dibatalkan" && (
+                  <View style={styles.stepperRow}>
+                    {REPAIR_STEPS.map((label, idx) => {
+                      const done = stepIdx > idx || (stepIdx === 4 && idx === 4);
+                      const active = stepIdx === idx && stepIdx < 4;
+                      return (
+                        <View key={label} style={styles.stepperCol}>
+                          <View
+                            style={[
+                              styles.stepperBar,
+                              done && styles.stepperBarDone,
+                              active && styles.stepperBarActive,
+                            ]}
+                          />
+                          <Text
+                            style={[
+                              styles.stepperLabel,
+                              done && styles.stepperLabelDone,
+                              active && styles.stepperLabelActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {label}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+
+                {Boolean(r.resolution_notes) && (
+                  <Text style={styles.resultNote} numberOfLines={2}>
+                    Result IT: {r.resolution_notes}
+                  </Text>
+                )}
+
+                <Text style={styles.slaText}>
+                  {r.feedback_rating
+                    ? `Feedback ★ ${r.feedback_rating}/5 • Report otomatis ke Head IT`
+                    : r.sla_deadline
+                    ? `Target SLA IT: ${new Date(r.sla_deadline).toLocaleString(
+                        "id-ID",
+                        {
+                          day: "numeric",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }
+                      )}`
+                    : "Menunggu penentuan Target SLA oleh Tim IT"}
+                </Text>
+
+                {needsFeedback && (
+                  <TouchableOpacity
+                    style={styles.feedbackBtn}
+                    onPress={() => openFeedbackModal(r)}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name="star" size={14} color="#ffffff" />
+                    <Text style={styles.feedbackBtnText}>
+                      Beri Feedback Ticket (Report ke Head IT)
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                <TouchableOpacity
+                  style={[
+                    styles.chatBtn,
+                    ["Selesai", "Dibatalkan"].includes(r.status) &&
+                      styles.chatBtnClosed,
+                  ]}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/repair-chat/[id]",
+                      params: { id: r.id },
+                    })
+                  }
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name={
+                      ["Selesai", "Dibatalkan"].includes(r.status)
+                        ? "lock-closed-outline"
+                        : "chatbubble-ellipses-outline"
+                    }
+                    size={15}
+                    color={
+                      ["Selesai", "Dibatalkan"].includes(r.status)
+                        ? "#52525b"
+                        : "#1A365D"
+                    }
+                  />
+                  <Text
+                    style={[
+                      styles.chatBtnText,
+                      ["Selesai", "Dibatalkan"].includes(r.status) &&
+                        styles.chatBtnTextClosed,
+                    ]}
+                  >
+                    {["Selesai", "Dibatalkan"].includes(r.status)
+                      ? "Lihat Riwayat Chat (Closed)"
+                      : "Chat IT Support"}
+                  </Text>
+                </TouchableOpacity>
               </View>
-              <Text style={styles.itemTitle}>{r.issue_title}</Text>
-              <Text style={styles.meta}>
-                {r.repair_category} • [{r.asset_tag}] {r.asset_name}
-              </Text>
-              <Text style={styles.slaText}>
-                {r.sla_deadline
-                  ? `Target SLA IT: ${new Date(r.sla_deadline).toLocaleString(
-                      "id-ID",
-                      { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }
-                    )}`
-                  : "Menunggu penentuan Target SLA oleh Tim IT"}
-              </Text>
-            </View>
-          ))
+            );
+          })
         )}
       </View>
 
       {/* 4. Daftar Aset Saya */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>
-          Inventaris Aset Saya ({assets.length})
+          Inventaris Aset Saya ({filteredAssets.length}
+          {search.trim() ? ` / ${assets.length}` : ""})
         </Text>
-        {assets.length === 0 ? (
+
+        <View style={styles.searchBar}>
+          <Ionicons name="search" size={16} color="#71717a" />
+          <TextInput
+            style={styles.searchInput}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Cari nama aset, PIC, atau tag..."
+            placeholderTextColor="#a1a1aa"
+            returnKeyType="search"
+          />
+          {search.length > 0 && (
+            <TouchableOpacity
+              onPress={() => setSearch("")}
+              hitSlop={8}
+              accessibilityLabel="Hapus pencarian"
+            >
+              <Ionicons name="close-circle" size={16} color="#a1a1aa" />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {filteredAssets.length === 0 ? (
           <Text style={styles.empty}>
-            Belum ada perangkat yang terdaftar atas nama Anda.
+            {search.trim()
+              ? `Tidak ada aset yang cocok dengan "${search}".`
+              : "Belum ada perangkat yang terdaftar atas nama Anda."}
           </Text>
         ) : (
-          assets.map((a) => (
+          filteredAssets.map((a) => (
             <View key={a.id} style={styles.card}>
               <View style={styles.rowBetween}>
                 <Text style={styles.mono}>{a.asset_tag}</Text>
@@ -254,6 +488,116 @@ export default function AssetsAndBastScreen() {
           ))
         )}
       </View>
+      {/* Feedback Ticket Modal */}
+      <Modal
+        visible={Boolean(feedbackTarget)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFeedbackTarget(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.modalTitle}>Feedback Ticket Perbaikan</Text>
+              <TouchableOpacity
+                onPress={() => setFeedbackTarget(null)}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={20} color="#52525b" />
+              </TouchableOpacity>
+            </View>
+
+            {feedbackTarget && (
+              <Text style={styles.meta}>
+                {feedbackTarget.ticket_number} • [{feedbackTarget.asset_tag}]{" "}
+                {feedbackTarget.asset_name}
+              </Text>
+            )}
+
+            <Text style={styles.modalLabel}>Penilaian Layanan IT Support</Text>
+            <View style={styles.starsRow}>
+              {[1, 2, 3, 4, 5].map((s) => (
+                <TouchableOpacity
+                  key={s}
+                  onPress={() => setFbRating(s)}
+                  style={styles.starBtn}
+                >
+                  <Ionicons
+                    name={s <= fbRating ? "star" : "star-outline"}
+                    size={28}
+                    color={s <= fbRating ? "#f59e0b" : "#d4d4d8"}
+                  />
+                </TouchableOpacity>
+              ))}
+              <Text style={styles.starScore}>{fbRating}/5</Text>
+            </View>
+
+            <Text style={styles.modalLabel}>Konfirmasi Kondisi Perangkat</Text>
+            <View style={styles.confirmRow}>
+              <TouchableOpacity
+                style={[
+                  styles.confirmOption,
+                  fbConfirmed && styles.confirmOptionActive,
+                ]}
+                onPress={() => setFbConfirmed(true)}
+              >
+                <Text
+                  style={[
+                    styles.confirmOptionText,
+                    fbConfirmed && styles.confirmOptionTextActive,
+                  ]}
+                >
+                  Sudah Normal (Selesai)
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.confirmOption,
+                  !fbConfirmed && styles.confirmOptionWarn,
+                ]}
+                onPress={() => setFbConfirmed(false)}
+              >
+                <Text
+                  style={[
+                    styles.confirmOptionText,
+                    !fbConfirmed && styles.confirmOptionTextWarn,
+                  ]}
+                >
+                  Belum Tuntas
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalLabel}>Catatan / Feedback (Opsional)</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={fbComment}
+              onChangeText={setFbComment}
+              placeholder="Tulis catatan hasil perbaikan..."
+              placeholderTextColor="#a1a1aa"
+              multiline
+              numberOfLines={3}
+            />
+
+            <TouchableOpacity
+              style={[
+                styles.submitFbBtn,
+                submittingFb && { opacity: 0.6 },
+              ]}
+              onPress={handleSubmitFeedback}
+              disabled={submittingFb}
+            >
+              <Text style={styles.submitFbBtnText}>
+                {submittingFb
+                  ? "Mengirim..."
+                  : fbConfirmed
+                  ? "Kirim Feedback & Report ke Head IT"
+                  : "Kembalikan ke Eksekusi IT"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -311,6 +655,22 @@ const styles = StyleSheet.create({
     color: "#3f3f46",
     textTransform: "uppercase",
   },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#e4e4e7",
+    paddingHorizontal: 12,
+    height: 42,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: "#18181b",
+  },
   card: {
     backgroundColor: "#ffffff",
     borderRadius: 16,
@@ -336,6 +696,191 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#27272a",
     marginTop: 6,
+  },
+  cardHighlight: {
+    borderColor: "#7c3aed",
+    borderWidth: 1.5,
+  },
+  statusChipDone: {
+    backgroundColor: "#dcfce7",
+    color: "#15803d",
+  },
+  statusChipResult: {
+    backgroundColor: "#f3e8ff",
+    color: "#7e22ce",
+  },
+  stepperRow: {
+    flexDirection: "row",
+    gap: 4,
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  stepperCol: {
+    flex: 1,
+    gap: 3,
+  },
+  stepperBar: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#e4e4e7",
+  },
+  stepperBarDone: {
+    backgroundColor: "#10b981",
+  },
+  stepperBarActive: {
+    backgroundColor: "#1A365D",
+  },
+  stepperLabel: {
+    fontSize: 9,
+    fontWeight: "600",
+    color: "#a1a1aa",
+    textAlign: "center",
+  },
+  stepperLabelDone: {
+    color: "#059669",
+  },
+  stepperLabelActive: {
+    color: "#1A365D",
+    fontWeight: "800",
+  },
+  resultNote: {
+    fontSize: 11.5,
+    color: "#15803d",
+    backgroundColor: "#f0fdf4",
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    marginTop: 6,
+  },
+  feedbackBtn: {
+    marginTop: 10,
+    backgroundColor: "#7c3aed",
+    borderRadius: 10,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  feedbackBtnText: {
+    color: "#ffffff",
+    fontWeight: "700",
+    fontSize: 12.5,
+  },
+  chatBtn: {
+    marginTop: 8,
+    backgroundColor: "#EEF3F9",
+    borderColor: "#CBD5E1",
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 9,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  chatBtnClosed: {
+    backgroundColor: "#f4f4f5",
+    borderColor: "#e4e4e7",
+  },
+  chatBtnText: {
+    color: "#1A365D",
+    fontWeight: "700",
+    fontSize: 12.5,
+  },
+  chatBtnTextClosed: {
+    color: "#52525b",
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "flex-end",
+  },
+  modalCard: {
+    backgroundColor: "#ffffff",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 10,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#18181b",
+  },
+  modalLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#3f3f46",
+    marginTop: 4,
+  },
+  starsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  starBtn: {
+    padding: 2,
+  },
+  starScore: {
+    marginLeft: 6,
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#18181b",
+  },
+  confirmRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  confirmOption: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#e4e4e7",
+    alignItems: "center",
+  },
+  confirmOptionActive: {
+    backgroundColor: "#ecfdf5",
+    borderColor: "#10b981",
+  },
+  confirmOptionWarn: {
+    backgroundColor: "#fffbeb",
+    borderColor: "#f59e0b",
+  },
+  confirmOptionText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#71717a",
+  },
+  confirmOptionTextActive: {
+    color: "#047857",
+  },
+  confirmOptionTextWarn: {
+    color: "#b45309",
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderColor: "#e4e4e7",
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 13,
+    color: "#18181b",
+    minHeight: 74,
+    textAlignVertical: "top",
+  },
+  submitFbBtn: {
+    marginTop: 6,
+    backgroundColor: "#1A365D",
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: "center",
+  },
+  submitFbBtnText: {
+    color: "#ffffff",
+    fontSize: 13.5,
+    fontWeight: "800",
   },
   empty: { fontSize: 13, color: "#71717a", fontStyle: "italic" },
 });

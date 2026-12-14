@@ -82,16 +82,44 @@ export default function AssetOrderScreen() {
         profile?.full_name || user.email?.split("@")[0] || "Pemohon";
       const linked = assets.find((a) => a.id === selectedAssetId);
 
-      // 1. Jika Perbaikan Hardware / Software & ada aset terpilih -> simpan ke asset_repairs (SLA ditentukan Tim IT)
-      if (isRepair && linked) {
+      // 1. Catat di work_orders terlebih dahulu agar punya ID referensi
+      const { data: woRow, error: woErr } = await supabase
+        .from("work_orders")
+        .insert([
+          {
+            user_id: user.id,
+            title: title.trim(),
+            brand: divisionLocation.trim() || "Head Office",
+            category: "Asset",
+            description: `[${serviceType}] ${
+              linked ? `[${linked.asset_tag} - ${linked.name}] ` : ""
+            }${isRepair ? `[${issueType}] ` : ""}\n\n${description.trim()}`,
+            deadline: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+              .toISOString()
+              .split("T")[0],
+            priority,
+            status: "Open",
+            meeting_type: null,
+            platform: `${serviceType} (${assetCategory})`,
+          },
+        ])
+        .select("id")
+        .single();
+      if (woErr) throw woErr;
+
+      // 2. Jika Perbaikan Hardware / Software -> selalu simpan ke asset_repairs
+      //    (baik dengan aset terdaftar maupun perangkat umum tanpa asset_id)
+      if (isRepair) {
         const now = new Date().toISOString();
         const { error: repErr } = await supabase.from("asset_repairs").insert([
           {
-            asset_id: linked.id,
-            asset_tag: linked.asset_tag,
-            asset_name: linked.name,
-            asset_brand: linked.brand || "",
-            asset_category: linked.category || assetCategory,
+            work_order_id: woRow?.id || null,
+            asset_id: linked?.id || null,
+            asset_tag: linked?.asset_tag || "UMUM",
+            asset_name: linked?.name || assetCategory || "Perangkat Umum",
+            asset_brand:
+              linked?.brand || divisionLocation.trim() || "Head Office",
+            asset_category: linked?.category || assetCategory,
             repair_category: isHardware ? "Hardware" : "Software",
             issue_type: issueType,
             issue_title: title.trim(),
@@ -116,26 +144,6 @@ export default function AssetOrderScreen() {
         ]);
         if (repErr) throw repErr;
       }
-
-      // 2. Catat juga di work_orders
-      const { error: woErr } = await supabase.from("work_orders").insert([
-        {
-          user_id: user.id,
-          title: title.trim(),
-          brand: divisionLocation.trim() || "Head Office",
-          category: "Asset",
-          description: `[${serviceType}] ${
-            linked ? `[${linked.asset_tag} - ${linked.name}] ` : ""
-          }${isRepair ? `[${issueType}] ` : ""}\n\n${description.trim()}`,
-          deadline: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
-            .toISOString()
-            .split("T")[0],
-          priority,
-          status: "Open",
-          platform: `${serviceType} (${assetCategory})`,
-        },
-      ]);
-      if (woErr) throw woErr;
 
       Alert.alert(
         "Berhasil",

@@ -117,6 +117,7 @@ export default function HomeScreen() {
 
         <DigitalPipelineSection
           tasks={pipeline}
+          currentUserId={user?.id}
           search={search}
           filter={filter}
           onSeeAllTickets={() => router.push("/(tabs)/tickets")}

@@ -56,6 +56,22 @@ export default function RootLayout() {
           name="order/software-dev"
           options={{ headerShown: true, title: "Tiket Software Development" }}
         />
+        <Stack.Screen
+          name="meeting/[room]"
+          options={{
+            headerShown: true,
+            title: "Online Meeting",
+            headerStyle: { backgroundColor: "#09090b" },
+            headerTintColor: "#ffffff",
+          }}
+        />
+        <Stack.Screen
+          name="repair-chat/[id]"
+          options={{
+            headerShown: true,
+            title: "Chat Tiket Perbaikan",
+          }}
+        />
       </Stack>
     </>
   );

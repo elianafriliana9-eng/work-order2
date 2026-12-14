@@ -1,13 +1,23 @@
 import type { Ionicons } from "@expo/vector-icons";
 
+export type QueueModuleKey = "Design" | "Programming" | "Asset";
+
 export interface PipelineTask {
   id: string;
+  user_id?: string | null;
   title: string;
   brand: string;
   category: string;
   status: string;
   priority: string;
   deadline: string;
+  created_at?: string;
+}
+
+export interface QueuedPipelineTask extends PipelineTask {
+  moduleKey: QueueModuleKey;
+  queueNumber: number;
+  moduleTotal: number;
 }
 
 export interface PortfolioItem {

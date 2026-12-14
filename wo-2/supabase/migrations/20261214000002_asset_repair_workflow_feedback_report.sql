@@ -199,4 +199,6 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.submit_repair_feedback(UUID, SMALLINT, TEXT, BOOLEAN) TO authenticated;
 
+NOTIFY pgrst, 'reload schema';
+
 COMMIT;

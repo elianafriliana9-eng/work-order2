@@ -35,6 +35,11 @@ interface RepairTicketHeader {
   asset_name: string;
   issue_title: string;
   status: string;
+  priority?: string;
+  repair_category?: string;
+  assigned_technician?: string | null;
+  sla_deadline?: string | null;
+  deadline?: string | null;
 }
 
 const CLOSED_STATUSES = new Set([
@@ -76,45 +81,73 @@ export default function RepairTicketChatScreen() {
     if (!repairId) return;
     setLoading(true);
     try {
-      const ticketPromise =
-        ticketSource === "work_order"
-          ? supabase
-              .from("work_orders")
-              .select("id, title, brand, category, status")
-              .eq("id", repairId)
-              .maybeSingle()
-          : supabase
-              .from("asset_repairs")
-              .select(
-                "id, ticket_number, asset_tag, asset_name, issue_title, status"
-              )
-              .eq("id", repairId)
-              .maybeSingle();
+      const [woRes, linkedRepairRes, directRepairRes, msgRes] =
+        await Promise.all([
+          ticketSource === "work_order"
+            ? supabase
+                .from("work_orders")
+                .select("id, title, brand, category, status, priority, deadline, platform")
+                .eq("id", repairId)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+          ticketSource === "work_order"
+            ? supabase
+                .from("asset_repairs")
+                .select(
+                  "id, ticket_number, asset_tag, asset_name, issue_title, status, priority, repair_category, assigned_technician, sla_deadline"
+                )
+                .eq("work_order_id", repairId)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+          ticketSource === "asset_repair"
+            ? supabase
+                .from("asset_repairs")
+                .select(
+                  "id, ticket_number, asset_tag, asset_name, issue_title, status, priority, repair_category, assigned_technician, sla_deadline"
+                )
+                .eq("id", repairId)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+          supabase
+            .from("asset_repair_chat_messages")
+            .select("*")
+            .eq("repair_id", repairId)
+            .order("created_at", { ascending: true }),
+        ]);
 
-      const [ticketRes, msgRes] = await Promise.all([
-        ticketPromise,
-        supabase
-          .from("asset_repair_chat_messages")
-          .select("*")
-          .eq("repair_id", repairId)
-          .order("created_at", { ascending: true }),
-      ]);
+      const repairData = (linkedRepairRes.data || directRepairRes.data) as any;
+      const woData = woRes.data as any;
 
-      if (ticketRes.data) {
-        if (ticketSource === "work_order") {
-          const wo = ticketRes.data as any;
-          setTicket({
-            id: wo.id,
-            ticket_number: `AST-${String(wo.id).slice(0, 6).toUpperCase()}`,
-            asset_tag: wo.category || "Asset",
-            asset_name: wo.brand || "Manajemen Aset",
-            issue_title: wo.title || "Tiket Aset",
-            status: wo.status || "Open",
-          });
-        } else {
-          setTicket(ticketRes.data as RepairTicketHeader);
-        }
+      if (repairData) {
+        setTicket({
+          id: repairData.id,
+          ticket_number: repairData.ticket_number,
+          asset_tag: repairData.asset_tag || "UMUM",
+          asset_name: repairData.asset_name || "Perangkat",
+          issue_title: repairData.issue_title,
+          status: repairData.status,
+          priority: repairData.priority || "P2",
+          repair_category: repairData.repair_category || "Hardware",
+          assigned_technician: repairData.assigned_technician || null,
+          sla_deadline: repairData.sla_deadline || null,
+          deadline: woData?.deadline || null,
+        });
+      } else if (woData) {
+        setTicket({
+          id: woData.id,
+          ticket_number: `AST-${String(woData.id).slice(0, 6).toUpperCase()}`,
+          asset_tag: woData.category || "Asset",
+          asset_name: woData.brand || "Manajemen Aset",
+          issue_title: woData.title || "Tiket Aset",
+          status: woData.status || "Open",
+          priority: woData.priority || "P2",
+          repair_category: woData.platform || "Aset",
+          assigned_technician: null,
+          sla_deadline: null,
+          deadline: woData.deadline || null,
+        });
       }
+
       if (msgRes.data) {
         setMessages(msgRes.data as ChatMessage[]);
       }
@@ -234,36 +267,110 @@ export default function RepairTicketChatScreen() {
         }}
       />
 
-      {/* Ticket Context Header */}
+      {/* Pinned Assigned Ticket Card at Top */}
       {ticket && (
-        <View style={styles.ticketBar}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.ticketTitle} numberOfLines={1}>
+        <View style={styles.ticketCardWrap}>
+          <View style={styles.ticketCard}>
+            <View style={styles.ticketTopRow}>
+              <View style={styles.ticketBadgeRow}>
+                <View style={styles.ticketNoPill}>
+                  <Ionicons name="ticket-outline" size={11} color="#ffffff" />
+                  <Text style={styles.ticketNoText}>{ticket.ticket_number}</Text>
+                </View>
+                {Boolean(ticket.priority) && (
+                  <View
+                    style={[
+                      styles.prioPill,
+                      ticket.priority === "P1" && styles.prioPillUrgent,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.prioText,
+                        ticket.priority === "P1" && styles.prioTextUrgent,
+                      ]}
+                    >
+                      {ticket.priority}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <View
+                style={[
+                  styles.statusPill,
+                  isClosed ? styles.statusPillClosed : styles.statusPillOpen,
+                ]}
+              >
+                <Ionicons
+                  name={isClosed ? "lock-closed" : "chatbubble-ellipses"}
+                  size={11}
+                  color={isClosed ? "#52525b" : COLORS.navy}
+                />
+                <Text
+                  style={[
+                    styles.statusText,
+                    isClosed ? styles.statusTextClosed : styles.statusTextOpen,
+                  ]}
+                >
+                  {isClosed ? `${ticket.status} • Closed` : ticket.status}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.ticketTitle} numberOfLines={2}>
               {ticket.issue_title}
             </Text>
-            <Text style={styles.ticketSub} numberOfLines={1}>
-              [{ticket.asset_tag}] {ticket.asset_name}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.statusPill,
-              isClosed ? styles.statusPillClosed : styles.statusPillOpen,
-            ]}
-          >
-            <Ionicons
-              name={isClosed ? "lock-closed" : "chatbubble-ellipses"}
-              size={11}
-              color={isClosed ? "#52525b" : COLORS.navy}
-            />
-            <Text
-              style={[
-                styles.statusText,
-                isClosed ? styles.statusTextClosed : styles.statusTextOpen,
-              ]}
-            >
-              {isClosed ? `${ticket.status} • Closed` : ticket.status}
-            </Text>
+
+            <View style={styles.ticketMetaRow}>
+              <View style={styles.ticketMetaItem}>
+                <Ionicons
+                  name="hardware-chip-outline"
+                  size={12}
+                  color={COLORS.textSecondary}
+                />
+                <Text style={styles.ticketSub} numberOfLines={1}>
+                  [{ticket.asset_tag}] {ticket.asset_name}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.ticketDivider} />
+
+            <View style={styles.ticketFooterRow}>
+              <View style={styles.ticketMetaItem}>
+                <Ionicons
+                  name="person-circle-outline"
+                  size={14}
+                  color={COLORS.navy}
+                />
+                <Text style={styles.assignedText} numberOfLines={1}>
+                  IT:{" "}
+                  {ticket.assigned_technician &&
+                  ticket.assigned_technician !== "Belum ditugaskan"
+                    ? ticket.assigned_technician
+                    : "Tim IT Support"}
+                </Text>
+              </View>
+
+              {(ticket.sla_deadline || ticket.deadline) && (
+                <View style={styles.ticketMetaItem}>
+                  <Ionicons
+                    name="time-outline"
+                    size={12}
+                    color={COLORS.textSecondary}
+                  />
+                  <Text style={styles.ticketSub} numberOfLines={1}>
+                    {ticket.sla_deadline
+                      ? `SLA ${new Date(ticket.sla_deadline).toLocaleDateString(
+                          "id-ID",
+                          { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }
+                        )}`
+                      : `Target ${ticket.deadline}`}
+                  </Text>
+                </View>
+              )}
+            </View>
           </View>
         </View>
       )}
@@ -392,25 +499,98 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
-  ticketBar: {
+  ticketCardWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 6,
+    backgroundColor: COLORS.bg,
+  },
+  ticketCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.lg,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.navyBorder,
+    gap: 6,
+  },
+  ticketTopRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderColor: COLORS.border,
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  ticketBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  ticketNoPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: COLORS.navy,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  ticketNoText: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    color: "#ffffff",
+  },
+  prioPill: {
+    backgroundColor: COLORS.surfaceMuted,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
+  },
+  prioPillUrgent: {
+    backgroundColor: "#fef2f2",
+  },
+  prioText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: COLORS.textSecondary,
+  },
+  prioTextUrgent: {
+    color: COLORS.danger,
   },
   ticketTitle: {
-    fontSize: 13.5,
+    fontSize: 14,
     fontWeight: "800",
     color: COLORS.textPrimary,
+  },
+  ticketMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  ticketMetaItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    flexShrink: 1,
   },
   ticketSub: {
     fontSize: 11.5,
     color: COLORS.textSecondary,
-    marginTop: 1,
+    fontWeight: "500",
+  },
+  ticketDivider: {
+    height: 1,
+    backgroundColor: COLORS.border,
+    marginVertical: 2,
+  },
+  ticketFooterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  assignedText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: COLORS.navy,
   },
   statusPill: {
     flexDirection: "row",

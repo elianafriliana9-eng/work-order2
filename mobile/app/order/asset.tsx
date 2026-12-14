@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,38 +11,44 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import {
   ASSET_CATEGORIES,
   HARDWARE_ISSUES,
   SOFTWARE_ISSUES,
 } from "@/constants/domain";
-import { supabase } from "@/lib/supabase";
+import {
+  CategoryPickerModal,
+  SERVICE_CARDS,
+  ServiceTypeGrid,
+  UrgencySelector,
+  fetchActiveUserAssets,
+  submitAssetOrder,
+  type AssetOption,
+  type ServiceType,
+  type UrgencyLevel,
+} from "@/modules/asset-order";
 import { useAuthStore } from "@/stores/authStore";
-
-type ServiceType =
-  | "Perbaikan Hardware"
-  | "Perbaikan Software"
-  | "Pengadaan Baru"
-  | "Mutasi / Pengembalian";
-
-interface AssetOption {
-  id: string;
-  asset_tag: string;
-  name: string;
-  brand: string;
-  category: string;
-}
+import { COLORS, RADII } from "@/theme/tokens";
 
 export default function AssetOrderScreen() {
   const router = useRouter();
   const { user, profile } = useAuthStore();
+
   const [serviceType, setServiceType] =
     useState<ServiceType>("Perbaikan Hardware");
   const [assets, setAssets] = useState<AssetOption[]>([]);
-  const [selectedAssetId, setSelectedAssetId] = useState<string>("");
+  const [selectedAssetId, setSelectedAssetId] = useState("");
   const [issueType, setIssueType] = useState<string>(HARDWARE_ISSUES[0]);
-  const [assetCategory, setAssetCategory] = useState<string>(ASSET_CATEGORIES[0]);
-  const [priority, setPriority] = useState<"P1" | "P2" | "P3">("P2");
+  const [customIssueType, setCustomIssueType] = useState("");
+  const [assetCategory, setAssetCategory] = useState<string>(
+    ASSET_CATEGORIES[0]
+  );
+  const [customAssetCategory, setCustomAssetCategory] = useState("");
+  const [dropdownTarget, setDropdownTarget] = useState<
+    "asset_category" | "issue_type" | null
+  >(null);
+  const [priority, setPriority] = useState<UrgencyLevel>("P2");
   const [divisionLocation, setDivisionLocation] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -49,21 +57,45 @@ export default function AssetOrderScreen() {
   const isHardware = serviceType === "Perbaikan Hardware";
   const isSoftware = serviceType === "Perbaikan Software";
   const isRepair = isHardware || isSoftware;
-  const issueOptions = isHardware ? HARDWARE_ISSUES : SOFTWARE_ISSUES;
+  const issueOptions = [
+    ...(isHardware ? HARDWARE_ISSUES : SOFTWARE_ISSUES),
+    "Lainnya (Tulis Sendiri)",
+  ];
+  const isCustomIssue =
+    issueType === "Lainnya (Tulis Sendiri)" ||
+    issueType.toLowerCase().includes("lainnya");
+  const isCustomAssetCategory = assetCategory === "Lainnya";
+  const effectiveIssueType =
+    isCustomIssue && customIssueType.trim()
+      ? customIssueType.trim()
+      : issueType;
+  const effectiveAssetCategory =
+    isCustomAssetCategory && customAssetCategory.trim()
+      ? customAssetCategory.trim()
+      : assetCategory;
+
+  const activeServiceMeta =
+    SERVICE_CARDS.find((c) => c.id === serviceType) || SERVICE_CARDS[0];
+
+  const heroTitle =
+    serviceType === "Pengadaan Baru"
+      ? "Butuh perangkat baru?"
+      : serviceType === "Mutasi / Pengembalian"
+      ? "Mau mutasi atau return aset?"
+      : "Ada kendala perangkat?";
 
   useEffect(() => {
-    supabase
-      .from("assets")
-      .select("id, asset_tag, name, brand, category")
-      .neq("status", "Afkir")
-      .then(({ data }) => {
-        if (data) setAssets(data as AssetOption[]);
-      });
+    fetchActiveUserAssets().then(setAssets);
   }, []);
 
   useEffect(() => {
-    if (isHardware) setIssueType(HARDWARE_ISSUES[0]);
-    else if (isSoftware) setIssueType(SOFTWARE_ISSUES[0]);
+    if (isHardware) {
+      setIssueType(HARDWARE_ISSUES[0]);
+      setCustomIssueType("");
+    } else if (isSoftware) {
+      setIssueType(SOFTWARE_ISSUES[0]);
+      setCustomIssueType("");
+    }
   }, [isHardware, isSoftware]);
 
   const handleSubmit = async () => {
@@ -78,76 +110,24 @@ export default function AssetOrderScreen() {
 
     try {
       setSubmitting(true);
-      const reporterName =
-        profile?.full_name || user.email?.split("@")[0] || "Pemohon";
-      const linked = assets.find((a) => a.id === selectedAssetId);
-
-      // 1. Catat di work_orders terlebih dahulu agar punya ID referensi
-      const { data: woRow, error: woErr } = await supabase
-        .from("work_orders")
-        .insert([
-          {
-            user_id: user.id,
-            title: title.trim(),
-            brand: divisionLocation.trim() || "Head Office",
-            category: "Asset",
-            description: `[${serviceType}] ${
-              linked ? `[${linked.asset_tag} - ${linked.name}] ` : ""
-            }${isRepair ? `[${issueType}] ` : ""}\n\n${description.trim()}`,
-            deadline: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
-              .toISOString()
-              .split("T")[0],
-            priority,
-            status: "Open",
-            meeting_type: null,
-            platform: `${serviceType} (${assetCategory})`,
-          },
-        ])
-        .select("id")
-        .single();
-      if (woErr) throw woErr;
-
-      // 2. Jika Perbaikan Hardware / Software -> selalu simpan ke asset_repairs
-      //    (baik dengan aset terdaftar maupun perangkat umum tanpa asset_id)
-      if (isRepair) {
-        const now = new Date().toISOString();
-        const { error: repErr } = await supabase.from("asset_repairs").insert([
-          {
-            work_order_id: woRow?.id || null,
-            asset_id: linked?.id || null,
-            asset_tag: linked?.asset_tag || "UMUM",
-            asset_name: linked?.name || assetCategory || "Perangkat Umum",
-            asset_brand:
-              linked?.brand || divisionLocation.trim() || "Head Office",
-            asset_category: linked?.category || assetCategory,
-            repair_category: isHardware ? "Hardware" : "Software",
-            issue_type: issueType,
-            issue_title: title.trim(),
-            issue_description: description.trim(),
-            priority,
-            reported_by_id: user.id,
-            reported_by: reporterName,
-            reported_by_email: user.email || "",
-            status: "Open",
-            timeline: [
-              {
-                id: `tl-${Date.now()}`,
-                timestamp: now,
-                status: "Open",
-                actor: reporterName,
-                note: `Tiket perbaikan ${
-                  isHardware ? "Hardware" : "Software"
-                } diajukan via Mobile App`,
-              },
-            ],
-          },
-        ]);
-        if (repErr) throw repErr;
-      }
+      await submitAssetOrder({
+        userId: user.id,
+        userEmail: user.email || "",
+        reporterName:
+          profile?.full_name || user.email?.split("@")[0] || "Pemohon",
+        serviceType,
+        linkedAsset: assets.find((a) => a.id === selectedAssetId),
+        assetCategory: effectiveAssetCategory,
+        issueType: effectiveIssueType,
+        priority,
+        divisionLocation,
+        title,
+        description,
+      });
 
       Alert.alert(
-        "Berhasil",
-        "Tiket Manajemen Aset terkirim! Tim IT akan segera menentukan Target SLA & menangani permintaan Anda."
+        "Tiket Terkirim!",
+        "Tim IT Support sudah menerima laporanmu. Kamu langsung bisa pantau progres & Open Chat di menu Aset / Tiket Saya."
       );
       router.replace("/(tabs)/assets");
     } catch (err: any) {
@@ -158,198 +138,435 @@ export default function AssetOrderScreen() {
   };
 
   return (
-    <ScrollView
+    <KeyboardAvoidingView
       style={styles.container}
-      contentContainerStyle={{ padding: 16, gap: 12 }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <Text style={styles.label}>Jenis Layanan Aset *</Text>
-      <View style={styles.grid}>
-        {(
-          [
-            "Perbaikan Hardware",
-            "Perbaikan Software",
-            "Pengadaan Baru",
-            "Mutasi / Pengembalian",
-          ] as ServiceType[]
-        ).map((t) => (
-          <TouchableOpacity
-            key={t}
-            onPress={() => setServiceType(t)}
-            style={[styles.typeCard, serviceType === t && styles.typeCardActive]}
-          >
-            <Text
-              style={[
-                styles.typeText,
-                serviceType === t && styles.typeTextActive,
-              ]}
-            >
-              {t}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {isRepair && assets.length > 0 && (
-        <>
-          <Text style={styles.label}>Pilih Aset Bermasalah</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              {assets.map((a) => (
-                <TouchableOpacity
-                  key={a.id}
-                  onPress={() => {
-                    setSelectedAssetId(a.id);
-                    setAssetCategory(a.category);
-                  }}
-                  style={[
-                    styles.chip,
-                    selectedAssetId === a.id && styles.chipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      selectedAssetId === a.id && styles.chipTextActive,
-                    ]}
-                  >
-                    {a.asset_tag} • {a.name}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </ScrollView>
-
-          <Text style={styles.label}>
-            Jenis Kendala ({isHardware ? "Hardware" : "Software"}) *
-          </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              {issueOptions.map((opt) => (
-                <TouchableOpacity
-                  key={opt}
-                  onPress={() => setIssueType(opt)}
-                  style={[styles.chip, issueType === opt && styles.chipActive]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      issueType === opt && styles.chipTextActive,
-                    ]}
-                  >
-                    {opt}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </ScrollView>
-        </>
-      )}
-
-      <Text style={styles.label}>Tingkat Urgensi *</Text>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        {(["P1", "P2", "P3"] as const).map((p) => (
-          <TouchableOpacity
-            key={p}
-            onPress={() => setPriority(p)}
-            style={[styles.chip, priority === p && styles.chipActive]}
-          >
-            <Text
-              style={[styles.chipText, priority === p && styles.chipTextActive]}
-            >
-              {p === "P1" ? "P1 Mendesak" : p === "P2" ? "P2 Normal" : "P3 Rendah"}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <Text style={styles.label}>Judul Singkat *</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Contoh: Baterai Laptop Drop / Aplikasi ERP Error"
-        value={title}
-        onChangeText={setTitle}
-      />
-
-      <Text style={styles.label}>Divisi / Lokasi Ruangan</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Contoh: HQ Lt. 2 - Divisi Finance"
-        value={divisionLocation}
-        onChangeText={setDivisionLocation}
-      />
-
-      <Text style={styles.label}>Kronologi / Detail Permintaan *</Text>
-      <TextInput
-        style={[styles.input, { minHeight: 100, textAlignVertical: "top" }]}
-        multiline
-        placeholder="Jelaskan gejala kerusakan atau kebutuhan aset Anda..."
-        value={description}
-        onChangeText={setDescription}
-      />
-
-      <Text style={styles.note}>
-        Target SLA pengerjaan akan ditetapkan langsung oleh Tim IT setelah tiket diterima.
-      </Text>
-
-      <TouchableOpacity
-        style={styles.submitBtn}
-        onPress={handleSubmit}
-        disabled={submitting}
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.submitText}>
-          {submitting ? "Mengirim..." : "Kirim Tiket Manajemen Aset"}
-        </Text>
-      </TouchableOpacity>
-    </ScrollView>
+        {/* Hero Banner */}
+        <View style={styles.heroCard}>
+          <View style={styles.heroIconWrap}>
+            <Ionicons name={activeServiceMeta.icon} size={24} color="#ffffff" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.heroTitle}>{heroTitle}</Text>
+            <Text style={styles.heroSub}>
+              Isi detail singkat di bawah, tim IT Support siap bantu & chat
+              langsung terbuka!
+            </Text>
+          </View>
+        </View>
+
+        {/* Step 1: Pilih Layanan */}
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.stepPill}>
+              <Text style={styles.stepPillText}>1</Text>
+            </View>
+            <Text style={styles.sectionTitle}>Pilih Jenis Layanan</Text>
+          </View>
+          <ServiceTypeGrid value={serviceType} onChange={setServiceType} />
+        </View>
+
+        {/* Step 2: Kategori Perangkat & Kendala */}
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.stepPill}>
+              <Text style={styles.stepPillText}>2</Text>
+            </View>
+            <Text style={styles.sectionTitle}>
+              {isRepair ? "Kategori Perangkat & Kendala" : "Kategori Perangkat"}
+            </Text>
+          </View>
+
+          {isRepair && assets.length > 0 && (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Pilih Aset Kamu (Opsional)</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.chipRow}>
+                  {assets.map((a) => {
+                    const active = selectedAssetId === a.id;
+                    return (
+                      <TouchableOpacity
+                        key={a.id}
+                        onPress={() => {
+                          setSelectedAssetId(active ? "" : a.id);
+                          setAssetCategory(a.category);
+                        }}
+                        style={[styles.chip, active && styles.chipActive]}
+                        activeOpacity={0.8}
+                      >
+                        <Ionicons
+                          name="laptop-outline"
+                          size={14}
+                          color={active ? "#ffffff" : COLORS.navy}
+                        />
+                        <Text
+                          style={[
+                            styles.chipText,
+                            active && styles.chipTextActive,
+                          ]}
+                        >
+                          {a.asset_tag} · {a.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+            </View>
+          )}
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Kategori Perangkat *</Text>
+            <TouchableOpacity
+              style={styles.dropdownTrigger}
+              onPress={() => setDropdownTarget("asset_category")}
+              activeOpacity={0.8}
+            >
+              <View style={styles.dropdownLeft}>
+                <Ionicons name="layers-outline" size={16} color={COLORS.navy} />
+                <Text style={styles.dropdownValue} numberOfLines={1}>
+                  {assetCategory}
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-down"
+                size={18}
+                color={COLORS.textSecondary}
+              />
+            </TouchableOpacity>
+            {isCustomAssetCategory && (
+              <View style={styles.inputBox}>
+                <Ionicons
+                  name="create-outline"
+                  size={16}
+                  color={COLORS.textMuted}
+                />
+                <TextInput
+                  style={styles.inputField}
+                  placeholder="Tulis kategori perangkat lainnya..."
+                  placeholderTextColor={COLORS.textMuted}
+                  value={customAssetCategory}
+                  onChangeText={setCustomAssetCategory}
+                />
+              </View>
+            )}
+          </View>
+
+          {isRepair && (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>
+                Kategori Kendala ({isHardware ? "Hardware" : "Software"}) *
+              </Text>
+              <TouchableOpacity
+                style={styles.dropdownTrigger}
+                onPress={() => setDropdownTarget("issue_type")}
+                activeOpacity={0.8}
+              >
+                <View style={styles.dropdownLeft}>
+                  <Ionicons
+                    name={
+                      isHardware
+                        ? "hardware-chip-outline"
+                        : "code-slash-outline"
+                    }
+                    size={16}
+                    color={COLORS.navy}
+                  />
+                  <Text style={styles.dropdownValue} numberOfLines={1}>
+                    {issueType}
+                  </Text>
+                </View>
+                <Ionicons
+                  name="chevron-down"
+                  size={18}
+                  color={COLORS.textSecondary}
+                />
+              </TouchableOpacity>
+
+              <View style={styles.inputBox}>
+                <Ionicons
+                  name="pricetag-outline"
+                  size={16}
+                  color={COLORS.textMuted}
+                />
+                <TextInput
+                  style={styles.inputField}
+                  placeholder={
+                    isCustomIssue
+                      ? "Tulis kategori kendala kamu di sini..."
+                      : "Detail kategori tambahan (opsional)..."
+                  }
+                  placeholderTextColor={COLORS.textMuted}
+                  value={customIssueType}
+                  onChangeText={setCustomIssueType}
+                />
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* Step 3: Tingkat Urgensi */}
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.stepPill}>
+              <Text style={styles.stepPillText}>3</Text>
+            </View>
+            <Text style={styles.sectionTitle}>Seberapa Mendesak?</Text>
+          </View>
+          <UrgencySelector value={priority} onChange={setPriority} />
+        </View>
+
+        {/* Step 4: Ceritakan Detail */}
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.stepPill}>
+              <Text style={styles.stepPillText}>4</Text>
+            </View>
+            <Text style={styles.sectionTitle}>Ceritakan Detailnya</Text>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Judul Singkat *</Text>
+            <View style={styles.inputBox}>
+              <Ionicons
+                name="create-outline"
+                size={16}
+                color={COLORS.textMuted}
+              />
+              <TextInput
+                style={styles.inputField}
+                placeholder="Contoh: Printer Lt. 2 tidak bisa cetak"
+                placeholderTextColor={COLORS.textMuted}
+                value={title}
+                onChangeText={setTitle}
+              />
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Divisi / Lokasi Ruangan</Text>
+            <View style={styles.inputBox}>
+              <Ionicons
+                name="location-outline"
+                size={16}
+                color={COLORS.textMuted}
+              />
+              <TextInput
+                style={styles.inputField}
+                placeholder="Contoh: HQ Lt. 2 - Divisi Finance"
+                placeholderTextColor={COLORS.textMuted}
+                value={divisionLocation}
+                onChangeText={setDivisionLocation}
+              />
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Kronologi / Detail Permintaan *</Text>
+            <TextInput
+              style={styles.textArea}
+              multiline
+              placeholder="Ceritakan gejala kerusakan atau kebutuhan perangkatmu..."
+              placeholderTextColor={COLORS.textMuted}
+              value={description}
+              onChangeText={setDescription}
+            />
+          </View>
+        </View>
+
+        {/* Friendly Chat + SLA Info Banner */}
+        <View style={styles.tipBanner}>
+          <Ionicons name="chatbubble-ellipses" size={18} color={COLORS.navy} />
+          <Text style={styles.tipText}>
+            Setelah tiket terkirim, <Text style={styles.tipBold}>Open Chat</Text>{" "}
+            dengan IT Support langsung aktif & Target SLA segera ditentukan.
+          </Text>
+        </View>
+
+        {/* Submit CTA */}
+        <TouchableOpacity
+          style={[styles.submitBtn, submitting && styles.submitBtnDisabled]}
+          onPress={handleSubmit}
+          disabled={submitting}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="paper-plane" size={17} color="#ffffff" />
+          <Text style={styles.submitText}>
+            {submitting ? "Mengirim Tiket..." : "Kirim Tiket Sekarang"}
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
+
+      <CategoryPickerModal
+        visible={dropdownTarget !== null}
+        title={
+          dropdownTarget === "asset_category"
+            ? "Pilih Kategori Perangkat"
+            : `Pilih Kategori Kendala (${isHardware ? "Hardware" : "Software"})`
+        }
+        options={
+          dropdownTarget === "asset_category"
+            ? ASSET_CATEGORIES
+            : issueOptions
+        }
+        selectedValue={
+          dropdownTarget === "asset_category" ? assetCategory : issueType
+        }
+        onSelect={(opt) => {
+          if (dropdownTarget === "asset_category") {
+            setAssetCategory(opt);
+            if (opt !== "Lainnya") setCustomAssetCategory("");
+          } else {
+            setIssueType(opt);
+          }
+        }}
+        onClose={() => setDropdownTarget(null)}
+      />
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f4f4f5" },
-  label: { fontSize: 12, fontWeight: "700", color: "#3f3f46" },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  typeCard: {
-    width: "48%",
-    backgroundColor: "#ffffff",
-    borderWidth: 1.5,
-    borderColor: "#e4e4e7",
-    borderRadius: 12,
-    padding: 12,
-  },
-  typeCardActive: {
-    borderColor: "#18181b",
-    backgroundColor: "#18181b",
-  },
-  typeText: { fontSize: 12, fontWeight: "700", color: "#3f3f46" },
-  typeTextActive: { color: "#ffffff" },
-  input: {
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#e4e4e7",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 14,
-  },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 18,
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#e4e4e7",
-  },
-  chipActive: { backgroundColor: "#18181b", borderColor: "#18181b" },
-  chipText: { fontSize: 12, fontWeight: "600", color: "#52525b" },
-  chipTextActive: { color: "#ffffff" },
-  note: { fontSize: 11, color: "#71717a", fontStyle: "italic" },
-  submitBtn: {
-    backgroundColor: "#18181b",
-    borderRadius: 14,
-    paddingVertical: 15,
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  content: { padding: 16, gap: 14, paddingBottom: 36 },
+  heroCard: {
+    flexDirection: "row",
     alignItems: "center",
-    marginTop: 4,
-    marginBottom: 24,
+    gap: 12,
+    padding: 14,
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    backgroundColor: COLORS.navySoft,
+    borderColor: COLORS.navyBorder,
   },
+  heroIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: COLORS.navy,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heroTitle: { fontSize: 16, fontWeight: "800", color: COLORS.navyDark },
+  heroSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  sectionCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.xl,
+    padding: 15,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+  },
+  sectionHeaderRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  stepPill: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: COLORS.navy,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepPillText: { fontSize: 11, fontWeight: "800", color: "#ffffff" },
+  sectionTitle: { fontSize: 14, fontWeight: "800", color: COLORS.textPrimary },
+  fieldGroup: { gap: 6 },
+  fieldLabel: { fontSize: 12, fontWeight: "700", color: "#3f3f46" },
+  chipRow: { flexDirection: "row", gap: 8 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  chipActive: { backgroundColor: COLORS.navy, borderColor: COLORS.navy },
+  chipText: { fontSize: 12, fontWeight: "700", color: "#52525b" },
+  chipTextActive: { color: "#ffffff" },
+  dropdownTrigger: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    backgroundColor: COLORS.navySoft,
+    borderWidth: 1,
+    borderColor: COLORS.navyBorder,
+    borderRadius: RADII.md,
+    paddingHorizontal: 13,
+    height: 46,
+  },
+  dropdownLeft: { flex: 1, flexDirection: "row", alignItems: "center", gap: 9 },
+  dropdownValue: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: COLORS.navyDark,
+  },
+  inputBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.md,
+    paddingHorizontal: 13,
+    height: 46,
+  },
+  inputField: { flex: 1, fontSize: 13.5, color: COLORS.textPrimary },
+  textArea: {
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.md,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    fontSize: 13.5,
+    color: COLORS.textPrimary,
+    minHeight: 105,
+    textAlignVertical: "top",
+  },
+  tipBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: COLORS.navySoft,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.navyBorder,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+  },
+  tipText: { flex: 1, fontSize: 12, color: COLORS.navyDark, lineHeight: 17 },
+  tipBold: { fontWeight: "800" },
+  submitBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: COLORS.navy,
+    borderRadius: RADII.lg,
+    paddingVertical: 16,
+    shadowColor: COLORS.navy,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  submitBtnDisabled: { opacity: 0.6 },
   submitText: { color: "#ffffff", fontWeight: "800", fontSize: 15 },
 });

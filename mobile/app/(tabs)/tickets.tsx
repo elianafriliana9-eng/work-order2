@@ -150,7 +150,16 @@ export default function MyTicketsScreen() {
           const hasOnlineMeeting =
             !isAssetTicket && item.meeting_type === "Online" && !isClosed;
           return (
-            <View style={styles.card}>
+            <TouchableOpacity
+              style={styles.card}
+              activeOpacity={0.82}
+              onPress={() =>
+                router.push({
+                  pathname: "/ticket/[id]",
+                  params: { id: item.id },
+                })
+              }
+            >
               <View style={styles.rowBetween}>
                 <View style={styles.badgeGroup}>
                   <Badge
@@ -166,7 +175,16 @@ export default function MyTicketsScreen() {
                 </View>
                 <Badge label={item.status} tone="neutral" />
               </View>
-              <Text style={styles.ticketTitle}>{item.title}</Text>
+              <View style={styles.titleRow}>
+                <Text style={styles.ticketTitle} numberOfLines={2}>
+                  {item.title}
+                </Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={17}
+                  color={COLORS.textMuted}
+                />
+              </View>
               <Text style={styles.meta}>
                 {item.brand} • Prioritas {item.priority} • Target {item.deadline}
               </Text>
@@ -222,7 +240,7 @@ export default function MyTicketsScreen() {
                   </Text>
                 </TouchableOpacity>
               ) : null}
-            </View>
+            </TouchableOpacity>
           );
         }}
       />
@@ -273,7 +291,18 @@ const styles = StyleSheet.create({
     gap: 6,
     flex: 1,
   },
-  ticketTitle: { fontSize: 15, fontWeight: "700", color: COLORS.textPrimary },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  ticketTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "700",
+    color: COLORS.textPrimary,
+  },
   meta: { fontSize: 12, color: COLORS.textSecondary, marginTop: 6 },
   meetBtn: {
     marginTop: 10,

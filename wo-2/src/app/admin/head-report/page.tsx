@@ -26,8 +26,6 @@ import {
     FileText,
     Activity,
     Gauge,
-    Wrench,
-    Star,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
@@ -35,181 +33,15 @@ import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
     ResponsiveContainer, Cell, PieChart, Pie, Legend
 } from 'recharts';
-import { countWorkingDays, getHolidayDates, type Holiday } from "@/lib/working-days";
-
-// ===================== TYPES =====================
-interface WorkOrder {
-    id: string;
-    title: string;
-    brand: string;
-    category: string;
-    status: string;
-    priority: string;
-    created_at: string;
-    deadline: string;
-    description: string;
-    revision_count: number;
-    task_type: string | null;
-    platform: string | null;
-    module_affected: string | null;
-    reproduction_steps: string | null;
-    user_flow: string | null;
-    meeting_type: string | null;
-    completed_at?: string | null;
-    updated_at?: string | null;
-    urgent_reason?: string | null;
-}
-
-interface AutoRepairReportItem {
-    id: string;
-    ticket_number: string;
-    asset_tag: string;
-    asset_name: string;
-    repair_category: string;
-    issue_title: string;
-    reported_by: string;
-    assigned_technician: string | null;
-    status: string;
-    resolution_notes: string | null;
-    actual_cost: number | null;
-    estimated_cost: number | null;
-    sla_deadline: string | null;
-    completed_at: string | null;
-    feedback_rating: number | null;
-    feedback_comment: string | null;
-    feedback_submitted_at: string | null;
-    head_it_reported_at: string | null;
-}
-
-interface ComplexityResult {
-    score: number;
-    level: 'Low' | 'Medium' | 'High' | 'Critical';
-    factors: string[];
-    color: string;
-    bgColor: string;
-}
-
-// ===================== COMPLEXITY ENGINE =====================
-function detectComplexity(wo: WorkOrder): ComplexityResult {
-    let score = 0;
-    const factors: string[] = [];
-
-    // 1. Category weight
-    if (wo.category === 'Programming') {
-        score += 3;
-        factors.push('Kategori: Programming');
-    } else if (wo.category === 'Design') {
-        score += 1.5;
-        factors.push('Kategori: Design');
-    } else if (wo.category === 'Asset') {
-        score += 1;
-        factors.push('Kategori: Asset');
-    }
-
-    // 2. Task type weight (programming)
-    if (wo.task_type === 'Develop New System') {
-        score += 4;
-        factors.push('Tipe: Develop New System');
-    } else if (wo.task_type === 'New Feature') {
-        score += 3;
-        factors.push('Tipe: New Feature');
-    } else if (wo.task_type === 'Bug Fix') {
-        score += 2;
-        factors.push('Tipe: Bug Fix');
-    } else if (wo.task_type === 'Maintenance') {
-        score += 1;
-        factors.push('Tipe: Maintenance');
-    }
-
-    // 3. Description length (longer = more complex)
-    const descLen = wo.description?.length || 0;
-    if (descLen > 500) {
-        score += 2;
-        factors.push('Deskripsi sangat panjang (>500 char)');
-    } else if (descLen > 200) {
-        score += 1;
-        factors.push('Deskripsi cukup detail');
-    }
-
-    // 4. Priority
-    if (wo.priority === 'P1') {
-        score += 2;
-        factors.push('Prioritas: P1 (Urgent)');
-    }
-
-    // 5. Has revisions
-    if (wo.revision_count && wo.revision_count > 0) {
-        score += wo.revision_count * 0.5;
-        factors.push(`${wo.revision_count} revisi tercatat`);
-    }
-
-    // 6. Deadline pressure (tight deadline)
-    if (wo.created_at && wo.deadline) {
-        const created = new Date(wo.created_at).getTime();
-        const deadline = new Date(wo.deadline).getTime();
-        const daysDiff = (deadline - created) / (1000 * 60 * 60 * 24);
-        if (daysDiff <= 1) {
-            score += 3;
-            factors.push('Deadline sangat ketat (≤1 hari kerja)');
-        } else if (daysDiff <= 3) {
-            score += 2;
-            factors.push('Deadline ketat (≤3 hari kerja)');
-        } else if (daysDiff <= 7) {
-            score += 1;
-            factors.push('Deadline moderat (≤7 hari kerja)');
-        }
-    }
-
-    // 7. Has reproduction steps or user flow (indicates complexity)
-    if (wo.reproduction_steps && wo.reproduction_steps.length > 50) {
-        score += 1;
-        factors.push('Ada langkah reproduksi bug');
-    }
-    if (wo.user_flow && wo.user_flow.length > 50) {
-        score += 1.5;
-        factors.push('Ada user flow definition');
-    }
-
-    // 8. Multiple modules affected
-    if (wo.module_affected && wo.module_affected.includes(',')) {
-        score += 1.5;
-        factors.push('Multi-modul terpengaruh');
-    }
-
-    // 9. Video/Vidio keyword check
-    const textToCheck = `${wo.title} ${wo.description}`.toLowerCase();
-    if (textToCheck.includes('video') || textToCheck.includes('vidio')) {
-        if (score < 7) score = 7;
-        factors.push('Mengandung kata Video/Vidio (Otomatis High/Critical)');
-    }
-
-    // Classify
-    if (score >= 10) return { score, level: 'Critical', factors, color: 'text-red-600 dark:text-red-400', bgColor: 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/20' };
-    if (score >= 7) return { score, level: 'High', factors, color: 'text-orange-600 dark:text-orange-400', bgColor: 'bg-orange-50 dark:bg-orange-500/10 border-orange-200 dark:border-orange-500/20' };
-    if (score >= 4) return { score, level: 'Medium', factors, color: 'text-amber-600 dark:text-amber-400', bgColor: 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20' };
-    return { score, level: 'Low', factors, color: 'text-green-600 dark:text-green-400', bgColor: 'bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/20' };
-}
-
-// ===================== HELPER FUNCTIONS =====================
-function daysBetween(date1: string, date2: string, holidayDatesSet?: Set<string>): number {
-    if (holidayDatesSet && holidayDatesSet.size > 0) {
-        const d1 = new Date(date1);
-        const d2 = new Date(date2);
-        if (d1 <= d2) {
-            return countWorkingDays(d1, d2, holidayDatesSet);
-        }
-        return countWorkingDays(d2, d1, holidayDatesSet);
-    }
-    const t1 = new Date(date1).getTime();
-    const t2 = new Date(date2).getTime();
-    return Math.round(Math.abs(t2 - t1) / (1000 * 60 * 60 * 24));
-}
-
-function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleDateString('id-ID', {
-        day: 'numeric', month: 'short', year: 'numeric'
-    });
-}
+import { getHolidayDates, type Holiday } from "@/lib/working-days";
+import {
+    AutoRepairReportSection,
+    daysBetween,
+    detectComplexity,
+    formatDate,
+    type AutoRepairReportItem,
+    type WorkOrder,
+} from "@/modules/head-report";
 
 // ===================== MAIN COMPONENT =====================
 export default function HeadOfITReportPage() {
@@ -265,19 +97,6 @@ export default function HeadOfITReportPage() {
         }
         fetchAll();
     }, []);
-
-    const repairReportStats = useMemo(() => {
-        const total = repairReports.length;
-        const rated = repairReports.filter((r) => typeof r.feedback_rating === 'number' && r.feedback_rating > 0);
-        const avgRating = rated.length > 0
-            ? (rated.reduce((s, r) => s + (r.feedback_rating || 0), 0) / rated.length).toFixed(1)
-            : '—';
-        const withSla = repairReports.filter((r) => r.sla_deadline && r.completed_at);
-        const slaMet = withSla.filter((r) => new Date(r.completed_at!).getTime() <= new Date(r.sla_deadline!).getTime()).length;
-        const slaPct = withSla.length > 0 ? Math.round((slaMet / withSla.length) * 100) : null;
-        const totalCost = repairReports.reduce((s, r) => s + Number(r.actual_cost || r.estimated_cost || 0), 0);
-        return { total, ratedCount: rated.length, avgRating, slaPct, totalCost };
-    }, [repairReports]);
 
     // ===================== COMPUTED STATS =====================
     const stats = useMemo(() => {
@@ -1129,127 +948,7 @@ export default function HeadOfITReportPage() {
             </motion.div>
 
             {/* ============ REPORT OTOMATIS PERBAIKAN ASET (IT SUPPORT) ============ */}
-            <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.75 }}
-                className="mt-8 p-6 bg-white dark:bg-zinc-900 rounded-2xl border border-border shadow-sm space-y-5"
-            >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                        <div className="p-2.5 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
-                            <Wrench size={20} />
-                        </div>
-                        <div>
-                            <h2 className="text-base font-black tracking-tight">
-                                Report Otomatis Perbaikan Aset (IT Support)
-                            </h2>
-                            <p className="text-xs text-muted-foreground">
-                                Masuk otomatis setelah IT Support menyelesaikan tahap Result dan User mengirimkan Feedback Ticket.
-                            </p>
-                        </div>
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900">
-                        <CheckCircle2 size={13} /> {repairReportStats.total} Tiket Tereport
-                    </span>
-                </div>
-
-                {/* Repair KPI Strip */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-border">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Perbaikan Selesai</div>
-                        <div className="text-xl font-black mt-1">{repairReportStats.total}</div>
-                    </div>
-                    <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-border">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Rata-rata Feedback User</div>
-                        <div className="text-xl font-black mt-1 flex items-center gap-1.5">
-                            <Star size={16} className="fill-amber-400 text-amber-500" />
-                            <span>{repairReportStats.avgRating}</span>
-                            <span className="text-xs font-medium text-muted-foreground">({repairReportStats.ratedCount} ulasan)</span>
-                        </div>
-                    </div>
-                    <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-border">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Kepatuhan SLA</div>
-                        <div className="text-xl font-black mt-1">
-                            {repairReportStats.slaPct !== null ? `${repairReportStats.slaPct}%` : '—'}
-                        </div>
-                    </div>
-                    <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-border">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Biaya Perbaikan</div>
-                        <div className="text-xl font-black mt-1 text-emerald-600 dark:text-emerald-400">
-                            {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(repairReportStats.totalCost)}
-                        </div>
-                    </div>
-                </div>
-
-                {/* Auto-Reported Repairs Table */}
-                {repairReports.length === 0 ? (
-                    <div className="p-6 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
-                        Belum ada report otomatis perbaikan aset yang masuk.
-                    </div>
-                ) : (
-                    <div className="overflow-x-auto rounded-xl border border-border">
-                        <table className="w-full text-left border-collapse text-xs">
-                            <thead>
-                                <tr className="bg-zinc-50 dark:bg-zinc-800/70 border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground">
-                                    <th className="py-2.5 px-3 font-bold">Tiket & Aset</th>
-                                    <th className="py-2.5 px-3 font-bold">Pelapor / Teknisi</th>
-                                    <th className="py-2.5 px-3 font-bold">Result / Solusi</th>
-                                    <th className="py-2.5 px-3 font-bold">Feedback User</th>
-                                    <th className="py-2.5 px-3 font-bold text-right">Biaya & Waktu Report</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border">
-                                {repairReports.map((r) => (
-                                    <tr key={r.id} className="hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40">
-                                        <td className="py-3 px-3">
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="font-mono font-bold text-[11px]">{r.ticket_number}</span>
-                                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800">{r.repair_category}</span>
-                                            </div>
-                                            <div className="font-semibold text-foreground mt-0.5">{r.issue_title}</div>
-                                            <div className="text-[11px] text-muted-foreground">[{r.asset_tag}] {r.asset_name}</div>
-                                        </td>
-                                        <td className="py-3 px-3">
-                                            <div className="font-medium">{r.reported_by}</div>
-                                            <div className="text-[11px] text-muted-foreground">IT: {r.assigned_technician || 'IT Support'}</div>
-                                        </td>
-                                        <td className="py-3 px-3 max-w-xs">
-                                            <p className="line-clamp-2 text-zinc-700 dark:text-zinc-300">
-                                                {r.resolution_notes || 'Perbaikan selesai.'}
-                                            </p>
-                                        </td>
-                                        <td className="py-3 px-3 max-w-xs">
-                                            {r.feedback_rating ? (
-                                                <div>
-                                                    <div className="font-bold text-amber-600 dark:text-amber-400">
-                                                        ★ {r.feedback_rating}/5
-                                                    </div>
-                                                    {r.feedback_comment && (
-                                                        <p className="text-[11px] text-muted-foreground italic line-clamp-2">
-                                                            &ldquo;{r.feedback_comment}&rdquo;
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            ) : (
-                                                <span className="text-[11px] text-muted-foreground italic">Belum ada ulasan</span>
-                                            )}
-                                        </td>
-                                        <td className="py-3 px-3 text-right whitespace-nowrap">
-                                            <div className="font-bold text-emerald-600 dark:text-emerald-400">
-                                                {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(r.actual_cost || r.estimated_cost || 0))}
-                                            </div>
-                                            <div className="text-[10px] text-muted-foreground mt-0.5">
-                                                {r.head_it_reported_at ? formatDate(r.head_it_reported_at) : (r.completed_at ? formatDate(r.completed_at) : '—')}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </motion.div>
+            <AutoRepairReportSection repairReports={repairReports} />
 
             {/* ============ COMPLEXITY LEGEND ============ */}
             <motion.div

@@ -84,4 +84,6 @@ VALUES
     ('Kingtech', 'Terminal 3B CGK', 'Bandara Soekarno-Hatta Terminal 3B', true)
 ON CONFLICT (brand_name, outlet_name) DO NOTHING;
 
+NOTIFY pgrst, 'reload schema';
+
 COMMIT;

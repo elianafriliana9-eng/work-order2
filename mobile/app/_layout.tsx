@@ -72,6 +72,13 @@ export default function RootLayout() {
             title: "Chat Tiket Perbaikan",
           }}
         />
+        <Stack.Screen
+          name="ticket/[id]"
+          options={{
+            headerShown: true,
+            title: "Detail Tiket",
+          }}
+        />
       </Stack>
     </>
   );

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   Modal,
   PanResponder,
@@ -130,7 +130,7 @@ function ColorSlider({
 }: ColorSliderProps) {
   const trackWidthRef = useRef(1);
   const trackPageXRef = useRef(0);
-  const trackRef = useRef<View>(null);
+  const trackRef = useRef<ComponentRef<typeof View>>(null);
 
   const updateFromPageX = (pageX: number) => {
     const w = trackWidthRef.current;

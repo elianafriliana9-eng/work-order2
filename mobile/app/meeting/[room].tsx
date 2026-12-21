@@ -21,7 +21,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { COLORS } from "@/theme/tokens";
 
 const WEB_BASE_URL = (
-  process.env.EXPO_PUBLIC_WEB_URL || "http://localhost:3000"
+  process.env.EXPO_PUBLIC_WEB_URL || "https://digitalteamsrt.com"
 ).replace(/\/+$/, "");
 
 export default function LiveKitMeetingWebViewScreen() {
@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#09090b",
   },
   loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: "#09090b",
     alignItems: "center",
     justifyContent: "center",

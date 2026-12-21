@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -68,7 +68,7 @@ export function DigitalPipelineSection({
     useState<QueueModuleKey>("Design");
   const [currentPage, setCurrentPage] = useState(0);
   const hasAutoSelected = useRef(false);
-  const pagerRef = useRef<ScrollView>(null);
+  const pagerRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const moduleQueues = useMemo(() => buildModuleQueues(tasks), [tasks]);
 

@@ -7,13 +7,13 @@
 -- ==============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
+  
 DO $$
 DECLARE
     v_user_id UUID;
     v_mgmt_id UUID;
 BEGIN
-    -- 1. Seed Regular User (role: user -> Manajemen Aset)
+    -- 1. Seed Regular User (role: user -> Design & Manajemen Aset)
     SELECT id INTO v_user_id FROM auth.users WHERE email = 'user.demo@digicare.local';
 
     IF v_user_id IS NULL THEN

@@ -4,19 +4,32 @@
     "slug": "digicare",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
     "scheme": "workorder",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/images/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1A365D"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.srtcorp.workorder",
       "infoPlist": {
         "NSCameraUsageDescription": "DigiCare memerlukan akses kamera untuk Online Meeting LiveKit.",
-        "NSMicrophoneUsageDescription": "DigiCare memerlukan akses mikrofon untuk Online Meeting LiveKit."
+        "NSMicrophoneUsageDescription": "DigiCare memerlukan akses mikrofon untuk Online Meeting LiveKit.",
+        "LSApplicationQueriesSchemes": [
+          "sobathr"
+        ]
       }
     },
     "android": {
       "package": "com.srtcorp.workorder",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#1A365D"
+      },
       "permissions": [
         "CAMERA",
         "RECORD_AUDIO",
@@ -33,6 +46,16 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "99833418-72c9-433c-9f2f-aa9da8051446"
+      }
     }
   }
 }

@@ -1,10 +1,30 @@
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import type { NavIconName } from "@/components/atoms/NavIcon";
 import { BottomNavItem } from "@/components/molecules/BottomNavItem";
 import { FloatingCreateButton } from "@/components/molecules/FloatingCreateButton";
 import { COLORS } from "@/theme/tokens";
+
+interface TabBarRoute {
+  key: string;
+  name: string;
+  params?: object;
+}
+
+interface DigiCareBottomNavBarProps {
+  state: {
+    index: number;
+    routes: TabBarRoute[];
+  };
+  emitter?: {
+    emit: (event: any) => any;
+  };
+  navigateToTab?: (routeKey: string) => void;
+  navigation?: {
+    emit: (event: any) => any;
+    navigate: (name: string, params?: object) => void;
+  };
+}
 
 const TAB_CONFIG: Record<
   string,
@@ -24,8 +44,10 @@ const TAB_CONFIG: Record<
  */
 export function DigiCareBottomNavBar({
   state,
+  emitter,
+  navigateToTab,
   navigation,
-}: BottomTabBarProps) {
+}: DigiCareBottomNavBarProps) {
   const insets = useSafeAreaInsets();
 
   return (
@@ -41,18 +63,22 @@ export function DigiCareBottomNavBar({
           const isFocused = state.index === index;
 
           const onPress = () => {
-            const event = navigation.emit({
+            const event = (emitter || navigation)?.emit({
               type: "tabPress",
               target: route.key,
               canPreventDefault: true,
             });
-            if (!isFocused && !event.defaultPrevented) {
-              navigation.navigate(route.name, route.params);
+            if (!isFocused && !event?.defaultPrevented) {
+              if (navigateToTab) {
+                navigateToTab(route.key);
+              } else {
+                navigation?.navigate(route.name, route.params);
+              }
             }
           };
 
           const onLongPress = () => {
-            navigation.emit({
+            (emitter || navigation)?.emit({
               type: "tabLongPress",
               target: route.key,
             });

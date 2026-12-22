@@ -3,6 +3,7 @@ export * from "./types/api";
 export * from "./types/work-order";
 export * from "./schemas/ticket-base";
 export * from "./services/ticket-submission";
+export * from "./services/requester-profile";
 export * from "./hooks/useTicketHolidays";
 export * from "./components/TicketFormShell";
 export * from "./components/TicketBasicStep";

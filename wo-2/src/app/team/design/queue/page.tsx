@@ -12,6 +12,7 @@ import {
     Calendar,
     Palette,
     ListOrdered,
+    User,
 } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
@@ -84,7 +85,8 @@ export default function DesignQueuePage() {
         const matchSearch = search === '' ||
             t.title?.toLowerCase().includes(search.toLowerCase()) ||
             t.ticket_number?.toLowerCase().includes(search.toLowerCase()) ||
-            t.brand?.toLowerCase().includes(search.toLowerCase());
+            t.brand?.toLowerCase().includes(search.toLowerCase()) ||
+            t.requester_name?.toLowerCase().includes(search.toLowerCase());
         const matchStatus = statusFilter === 'all' || t.status === statusFilter;
         return matchSearch && matchStatus;
     });
@@ -157,7 +159,10 @@ export default function DesignQueuePage() {
                                     </div>
                                     <h3 className="font-bold text-sm mb-1 group-hover:text-primary transition-colors">{ticket.title}</h3>
                                     <p className="text-xs text-muted-foreground line-clamp-2 mb-2">{ticket.description}</p>
-                                    <div className="flex items-center gap-4 text-[10px] text-muted-foreground">
+                                    <div className="flex items-center gap-4 flex-wrap text-[10px] text-muted-foreground">
+                                        <span className="flex items-center gap-1 font-medium text-foreground/80">
+                                            <User size={10} /> {ticket.requester_name || "-"}
+                                        </span>
                                         <span className="flex items-center gap-1"><Palette size={10} /> {ticket.brand}</span>
                                         {ticket.deadline && (
                                             <span className="flex items-center gap-1">

@@ -12,11 +12,12 @@ import {
     Timer,
     Eye,
     FileCheck,
+    User,
 } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
-import { WORK_ORDER_CATEGORIES } from "@/modules/shared";
+import { enrichWorkOrdersWithRequester, WORK_ORDER_CATEGORIES } from "@/modules/shared";
 
 const CATEGORY_TABS = [
     { id: "all", label: "Semua Modul" },
@@ -73,7 +74,10 @@ export default function AdminTicketsPage() {
             }
 
             const { data } = await query;
-            if (data) setTickets(data);
+            if (data) {
+                const enriched = await enrichWorkOrdersWithRequester(data);
+                setTickets(enriched);
+            }
         }
         loadTickets();
     }, []);
@@ -98,7 +102,8 @@ export default function AdminTicketsPage() {
         const matchesCategory = categoryFilter === 'all' || t.category === categoryFilter;
         const matchesSearch = search === '' ||
             t.title?.toLowerCase().includes(search.toLowerCase()) ||
-            t.brand?.toLowerCase().includes(search.toLowerCase());
+            t.brand?.toLowerCase().includes(search.toLowerCase()) ||
+            t.requester_name?.toLowerCase().includes(search.toLowerCase());
         return matchesFilter && matchesCategory && matchesSearch;
     });
 
@@ -237,6 +242,7 @@ export default function AdminTicketsPage() {
                                 <tr className="bg-zinc-50 dark:bg-zinc-800 text-muted-foreground font-semibold">
                                     <th className="px-5 py-3.5">No.</th>
                                     <th className="px-5 py-3.5">Judul</th>
+                                    <th className="px-5 py-3.5">Pemohon</th>
                                     <th className="px-5 py-3.5">Brand</th>
                                     <th className="px-5 py-3.5">Kategori</th>
                                     <th className="px-5 py-3.5">Status</th>
@@ -259,6 +265,12 @@ export default function AdminTicketsPage() {
                                             </span>
                                         </td>
                                         <td className="px-5 py-4 font-bold max-w-[200px] truncate">{ticket.title}</td>
+                                        <td className="px-5 py-4 text-xs">
+                                            <div className="flex items-center gap-1.5 font-medium">
+                                                <User size={12} className="text-muted-foreground shrink-0" />
+                                                <span className="truncate max-w-[140px]">{ticket.requester_name || "-"}</span>
+                                            </div>
+                                        </td>
                                         <td className="px-5 py-4 text-muted-foreground text-xs">{ticket.brand}</td>
                                         <td className="px-5 py-4">
                                             <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-xs font-medium">{ticket.category}</span>

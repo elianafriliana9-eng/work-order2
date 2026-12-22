@@ -19,6 +19,8 @@ export interface BaseWorkOrder {
     ticket_number?: string | number;
     user_id?: string;
     requester_id?: string;
+    requester_name?: string | null;
+    requester_division?: string | null;
     title: string;
     brand: string;
     category: WorkOrderCategory | string;

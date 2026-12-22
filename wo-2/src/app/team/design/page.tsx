@@ -12,10 +12,12 @@ import {
     Calendar,
     ListOrdered,
     Palette,
+    User,
 } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
+import { enrichWorkOrdersWithRequester } from "@/modules/shared";
 
 const StatCard = ({ label, value, icon: Icon, color, index }: any) => (
     <motion.div
@@ -59,7 +61,7 @@ export default function DesignTeamDashboard() {
                     .eq('status', 'Verified')
                     .order('created_at', { ascending: false });
 
-                const tickets = allDesign || [];
+                const tickets = await enrichWorkOrdersWithRequester(allDesign || []);
                 const queueTickets = queue || [];
 
                 setStats({
@@ -166,7 +168,12 @@ export default function DesignTeamDashboard() {
                                                     </span>
                                                 </div>
                                                 <p className="text-sm font-bold truncate">{ticket.title}</p>
-                                                <p className="text-xs text-muted-foreground">{ticket.brand}</p>
+                                                <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
+                                                    <span>{ticket.brand}</span>
+                                                    <span className="flex items-center gap-1 truncate">
+                                                        <User size={11} /> {ticket.requester_name || "-"}
+                                                    </span>
+                                                </div>
                                             </div>
                                             <ArrowRight size={14} className="text-muted-foreground shrink-0" />
                                         </div>

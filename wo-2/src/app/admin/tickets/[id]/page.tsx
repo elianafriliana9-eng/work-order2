@@ -28,6 +28,7 @@ import { supabase } from "@/lib/supabase";
 import RevisionHistory from "@/components/revision-history";
 import { DesignApprovalModal } from "@/modules/design";
 import { AssetRepairChatPanel } from "@/modules/asset-management";
+import { enrichWorkOrderWithRequester } from "@/modules/shared";
 
 const STATUS_FLOW = ['Open', 'Verified', 'Execution', 'Review', 'Completed'];
 
@@ -94,7 +95,10 @@ export default function AdminTicketDetailPage() {
                 }
             }
 
-            if (woData) setTicket(woData);
+            if (woData) {
+                const enrichedTicket = await enrichWorkOrderWithRequester(woData);
+                setTicket(enrichedTicket);
+            }
 
             const { data: attachData } = await supabase
                 .from('work_order_attachments')
@@ -221,7 +225,13 @@ export default function AdminTicketDetailPage() {
                             )}
                         </div>
                         <h1 className="text-2xl font-bold">{ticket.title}</h1>
-                        <p className="text-sm text-muted-foreground mt-1">{ticket.brand} • {ticket.category}</p>
+                        <p className="text-sm text-muted-foreground mt-1 flex items-center gap-2 flex-wrap">
+                            <span className="inline-flex items-center gap-1 font-medium text-foreground/80">
+                                <User size={13} /> {ticket.requester_name || "-"}
+                            </span>
+                            <span>•</span>
+                            <span>{ticket.brand} • {ticket.category}</span>
+                        </p>
                     </div>
                 </div>
 
@@ -310,7 +320,17 @@ export default function AdminTicketDetailPage() {
                 )}
 
                 {/* Details Grid */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+                    <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800">
+                        <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-1">Pemohon</p>
+                        <p className="text-sm font-bold flex items-center gap-1.5 truncate">
+                            <User size={14} className="text-muted-foreground shrink-0" />
+                            <span className="truncate">{ticket.requester_name || '-'}</span>
+                        </p>
+                        {ticket.requester_division && (
+                            <p className="text-[11px] text-muted-foreground truncate mt-0.5">{ticket.requester_division}</p>
+                        )}
+                    </div>
                     <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800">
                         <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-1">Deadline</p>
                         <p className="text-sm font-bold flex items-center gap-1.5">

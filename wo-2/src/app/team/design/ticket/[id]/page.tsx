@@ -25,6 +25,7 @@ import { motion } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import RevisionHistory from "@/components/revision-history";
 import { SubmitForReviewModal } from "@/modules/design";
+import { enrichWorkOrderWithRequester } from "@/modules/shared";
 import { Eye } from "lucide-react";
 
 export default function DesignTicketDetailPage() {
@@ -48,7 +49,8 @@ export default function DesignTicketDetailPage() {
                     .single();
 
                 if (woError) throw woError;
-                setTicket(woData);
+                const enrichedTicket = await enrichWorkOrderWithRequester(woData);
+                setTicket(enrichedTicket);
 
                 const { data: attachData } = await supabase
                     .from('work_order_attachments')
@@ -160,7 +162,8 @@ export default function DesignTicketDetailPage() {
                                 </span>
                             </div>
                             <h1 className="text-xl font-bold mb-1">{ticket.title}</h1>
-                            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                            <div className="flex items-center gap-3 flex-wrap text-xs text-muted-foreground">
+                                <span className="flex items-center gap-1"><User size={12} /> {ticket.requester_name || '-'}</span>
                                 <span className="flex items-center gap-1"><Building2 size={12} /> {ticket.brand}</span>
                                 <span className="flex items-center gap-1"><Palette size={12} /> {ticket.category}</span>
                             </div>
@@ -274,7 +277,14 @@ export default function DesignTicketDetailPage() {
                         <div className="bg-zinc-50 dark:bg-zinc-800/50 rounded-xl p-4 space-y-3">
                             <div className="flex items-center justify-between text-sm">
                                 <span className="text-muted-foreground flex items-center gap-1.5"><User size={14} /> Pemohon</span>
-                                <span className="font-bold">{ticket.requester_name || '-'}</span>
+                                <span className="font-bold text-right">
+                                    {ticket.requester_name || '-'}
+                                    {ticket.requester_division ? (
+                                        <span className="block text-[11px] font-normal text-muted-foreground">
+                                            {ticket.requester_division}
+                                        </span>
+                                    ) : null}
+                                </span>
                             </div>
                             <div className="flex items-center justify-between text-sm">
                                 <span className="text-muted-foreground flex items-center gap-1.5"><Calendar size={14} /> Deadline</span>

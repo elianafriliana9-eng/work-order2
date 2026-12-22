@@ -20,12 +20,14 @@ import {
     Code2,
     FileSignature,
     Star,
+    User,
 } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { supabase } from "@/lib/supabase";
 import { ADMIN_ROLES, ROLES } from "@/lib/constants";
+import { enrichWorkOrdersWithRequester } from "@/modules/shared";
 
 // --- Types ---
 interface TicketData {
@@ -37,6 +39,9 @@ interface TicketData {
     brand: string;
     deadline: string;
     created_at: string;
+    user_id?: string | null;
+    requester_name?: string | null;
+    requester_division?: string | null;
 }
 
 interface ReportData {
@@ -151,9 +156,10 @@ export default function AdminDashboardPage() {
                 ]);
 
                 if (ticketRes.data) {
-                    setTickets(ticketRes.data);
+                    const enrichedTickets = await enrichWorkOrdersWithRequester(ticketRes.data as TicketData[]);
+                    setTickets(enrichedTickets);
                     setMeetings(
-                        ticketRes.data.filter((t: any) =>
+                        enrichedTickets.filter((t: any) =>
                             t.meeting_type === 'Online' &&
                             !['Completed', 'Rejected'].includes(t.status)
                         )
@@ -440,9 +446,16 @@ export default function AdminDashboardPage() {
                                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${getStatusColor(m.status)}`}>{m.status}</span>
                                     </div>
                                     <p className="text-sm font-bold truncate">{m.title}</p>
-                                    <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                                        <Calendar size={10} /> {m.brand}
-                                        {m.meeting_date && ` — ${new Date(m.meeting_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}`}
+                                    <p className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap mt-0.5">
+                                        {m.requester_name && (
+                                            <span className="inline-flex items-center gap-1 font-medium text-foreground/80">
+                                                <User size={10} /> {m.requester_name}
+                                            </span>
+                                        )}
+                                        <span className="inline-flex items-center gap-1">
+                                            <Calendar size={10} /> {m.brand}
+                                            {m.meeting_date && ` — ${new Date(m.meeting_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}`}
+                                        </span>
                                     </p>
                                 </div>
                                 <Link
@@ -483,8 +496,13 @@ export default function AdminDashboardPage() {
                                             </span>
                                         </div>
                                         <p className="text-sm font-bold truncate">{ticket.title}</p>
-                                        <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                                            <Calendar size={10} /> {ticket.brand} • {ticket.category}
+                                        <p className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap mt-0.5">
+                                            <span className="inline-flex items-center gap-1 font-medium text-foreground/80">
+                                                <User size={10} /> {ticket.requester_name || "-"}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1">
+                                                <Calendar size={10} /> {ticket.brand} • {ticket.category}
+                                            </span>
                                         </p>
                                     </div>
                                     <div className="flex items-center gap-2">

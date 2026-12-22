@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import {
+    enrichWorkOrdersWithRequester,
     submitWorkOrderTicket,
     WORK_ORDER_CATEGORIES,
     type WorkOrderPriority,
@@ -42,7 +43,7 @@ export async function listDesignQueueTickets() {
         .order("created_at", { ascending: false });
 
     if (error) throw error;
-    return (data || []) as DesignTicket[];
+    return (await enrichWorkOrdersWithRequester(data || [])) as DesignTicket[];
 }
 
 export async function updateDesignTicketStatus(

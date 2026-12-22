@@ -12,10 +12,12 @@ import {
     ChevronRight,
     Calendar,
     Tag,
+    User,
 } from "lucide-react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
+import { enrichWorkOrdersWithRequester } from "@/modules/shared";
 
 export default function AdminArchivePage() {
     const [tickets, setTickets] = useState<any[]>([]);
@@ -32,7 +34,10 @@ export default function AdminArchivePage() {
                 .in("status", ["Completed", "Rejected"])
                 .order("created_at", { ascending: false });
 
-            if (data) setTickets(data);
+            if (data) {
+                const enriched = await enrichWorkOrdersWithRequester(data);
+                setTickets(enriched);
+            }
             setLoading(false);
         }
         loadArchive();
@@ -44,6 +49,7 @@ export default function AdminArchivePage() {
         return (
             t.title?.toLowerCase().includes(q) ||
             t.brand?.toLowerCase().includes(q) ||
+            t.requester_name?.toLowerCase().includes(q) ||
             String(t.ticket_number).includes(q)
         );
     });
@@ -168,6 +174,7 @@ export default function AdminArchivePage() {
                                                             <tr className="bg-zinc-50 dark:bg-zinc-800 text-muted-foreground font-semibold text-xs">
                                                                 <th className="px-5 py-3">No.</th>
                                                                 <th className="px-5 py-3">Judul</th>
+                                                                <th className="px-5 py-3">Pemohon</th>
                                                                 <th className="px-5 py-3">Brand</th>
                                                                 <th className="px-5 py-3">Kategori</th>
                                                                 <th className="px-5 py-3">Deadline</th>
@@ -190,6 +197,12 @@ export default function AdminArchivePage() {
                                                                         </span>
                                                                     </td>
                                                                     <td className="px-5 py-3.5 font-bold max-w-[200px] truncate">{ticket.title}</td>
+                                                                    <td className="px-5 py-3.5 text-xs">
+                                                                        <span className="flex items-center gap-1.5 font-medium">
+                                                                            <User size={12} className="text-muted-foreground shrink-0" />
+                                                                            <span className="truncate max-w-[140px]">{ticket.requester_name || "-"}</span>
+                                                                        </span>
+                                                                    </td>
                                                                     <td className="px-5 py-3.5 text-muted-foreground text-xs">{ticket.brand}</td>
                                                                     <td className="px-5 py-3.5">
                                                                         <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-xs font-medium">
